@@ -25,11 +25,16 @@ from questvector.core.llm import (
     PROVIDERS,
     AnthropicNarrativeGenerator,
     GeminiNarrativeGenerator,
+    NarrativeGenerator,
+    NarrativeRequest,
     OllamaNarrativeGenerator,
     OpenAINarrativeGenerator,
     ProviderSpec,
     build_narrative_prompt,
     create_narrative_generator,
+    is_remote,
+    prepare_narrative,
+    send_narrative,
 )
 from questvector.exceptions import LLMError
 
@@ -777,3 +782,259 @@ def test_build_narrative_prompt_includes_both_inputs() -> None:
 def test_build_narrative_prompt_includes_tone_style_when_given() -> None:
     prompt = build_narrative_prompt("Dossier facts", "JD text", tone_style="executive-tactical")
     assert "executive-tactical" in prompt
+
+
+# --- R13: what leaves the machine (ADR-0034) ----------------------------------
+
+_KEY = "QVKEYMARKER-not-a-real-key"
+_DOSSIER = "Ran AWS with Terraform for platform teams"
+_POSTING = "We need a platform lead with Terraform"
+
+
+@pytest.mark.parametrize(
+    ("provider", "host", "expected"),
+    [
+        ("anthropic", None, True),
+        ("openai", None, True),
+        ("gemini", None, True),
+        ("anthropic", "http://localhost:11434", True),  # a host never makes a remote provider local
+        ("ollama", None, False),
+        ("ollama", "", False),
+        ("ollama", "http://localhost:11434", False),
+        ("ollama", "http://LOCALHOST:11434", False),
+        ("ollama", "http://localhost.:11434", False),
+        ("ollama", "http://127.0.0.1:11434", False),
+        ("ollama", "http://127.1.2.3:11434", False),
+        ("ollama", "https://127.0.0.1", False),
+        ("ollama", "http://[::1]:11434", False),
+        ("ollama", "http://[::ffff:127.0.0.1]:11434", False),
+        ("ollama", "http://localhost.example.com:11434", True),
+        ("ollama", "http://localhost-box:11434", True),
+        ("ollama", "http://127.0.0.1.example.com:11434", True),
+        ("ollama", "http://0.0.0.0:11434", True),
+        ("ollama", "http://192.0.2.1:11434", True),
+        ("ollama", "http://10.0.0.5:11434", True),
+        ("ollama", "http://[2001:db8::1]:11434", True),
+        ("ollama", "http://ollama.internal:11434", True),
+        ("ollama", "localhost:11434", True),  # no scheme: unparseable, so remote
+        ("ollama", "http://[::1", True),  # malformed
+        ("no-such-provider", None, True),
+    ],
+)
+def test_is_remote_decides_what_leaves_the_machine(
+    provider: str, host: str | None, expected: bool
+) -> None:
+    """R13: three providers are always remote; Ollama only when its host is not loopback."""
+    assert is_remote(provider, host) is expected
+
+
+def _prepare(
+    provider: str = "ollama", **overrides: object
+) -> tuple[NarrativeRequest, NarrativeGenerator]:
+    args: dict[str, object] = {
+        "api_key": _KEY if provider != "ollama" else None,
+        "model": None,
+        "host": None,
+        "timeout": None,
+        "dossier_context": _DOSSIER,
+        "job_description": _POSTING,
+    }
+    args.update(overrides)
+    return prepare_narrative(provider, **args)  # type: ignore[arg-type]
+
+
+def _shown_prompts(request: NarrativeRequest) -> tuple[str, str]:
+    """Read the system and user prompt back out of the preview text, as a user sees them."""
+    _, rest = request.preview_text().split("--- System prompt ---\n", 1)
+    system, user = rest.split("\n\n--- User prompt (dossier excerpts and job description) ---\n", 1)
+    return system, user
+
+
+def test_the_preview_holds_exactly_the_two_prompts() -> None:
+    """R13: what the preview shows as the system and user prompt is those strings, no more."""
+    request, _ = _prepare("anthropic")
+
+    assert _shown_prompts(request) == (request.system_prompt, request.user_prompt)
+    assert request.preview_text().endswith(request.user_prompt)
+
+
+def test_request_names_provider_model_and_destination_never_the_key() -> None:
+    """R13: the preview says who gets it and where, and the API key is nowhere in it."""
+    request, _generator = _prepare("anthropic", model="claude-test")
+    text = request.preview_text()
+
+    assert "Anthropic (Claude)" in text
+    assert "claude-test" in text
+    assert "api.anthropic.com" in text
+    assert request.remote is True
+    everything = text + json.dumps(request.to_dict()) + repr(request)
+    assert _KEY not in everything
+
+
+def test_ollama_destination_is_the_configured_host() -> None:
+    """R13: a custom Ollama host is shown (without a trailing slash) as the destination."""
+    request, _ = _prepare("ollama", model="m", host="http://192.0.2.1:11434/")
+
+    assert request.destination == "http://192.0.2.1:11434"
+    assert request.remote is True
+
+
+def test_loopback_ollama_request_is_not_remote_and_has_a_notice() -> None:
+    """R13: loopback Ollama needs no confirmation and says nothing leaves the machine."""
+    request, _ = _prepare("ollama", model="m")
+
+    assert request.remote is False
+    assert "nothing leaves it" in request.local_notice()
+
+
+def test_remote_request_has_no_local_notice() -> None:
+    request, _ = _prepare("anthropic")
+
+    assert request.local_notice() is None
+
+
+def test_token_changes_with_every_part_of_the_request() -> None:
+    """R13: the token is a hash of the exact content, so any change to it changes the token."""
+    base, _ = _prepare("anthropic", model="a")
+    same, _ = _prepare("anthropic", model="a")
+    tokens = {
+        base.token(),
+        _prepare("anthropic", model="b")[0].token(),
+        _prepare("openai", model="a")[0].token(),
+        _prepare("anthropic", model="a", dossier_context=_DOSSIER + "!")[0].token(),
+        _prepare("anthropic", model="a", job_description=_POSTING + "!")[0].token(),
+        _prepare("ollama", model="a", host="http://192.0.2.1:11434")[0].token(),
+    }
+
+    assert same.token() == base.token()
+    assert len(tokens) == 6
+    assert _KEY not in base.token()
+
+
+def test_prepare_narrative_sends_nothing() -> None:
+    """R13: preparing a request builds the generator but makes no call."""
+    with patch("urllib.request.urlopen") as mock_urlopen:
+        _prepare("ollama", model="m", host="http://192.0.2.1:11434")
+
+    mock_urlopen.assert_not_called()
+
+
+def test_prepare_narrative_unknown_provider_fails() -> None:
+    with pytest.raises(LLMError, match="Unknown LLM provider"):
+        _prepare("no-such-provider")
+
+
+def test_send_narrative_passes_the_requests_own_prompts() -> None:
+    """R13: the generator is given the request's system and user prompt, nothing else."""
+    request, _ = _prepare("anthropic")
+    generator = MagicMock()
+    generator.generate.return_value = "Summary."
+
+    assert send_narrative(generator, request) == "Summary."
+    generator.generate.assert_called_once_with(
+        request.user_prompt,
+        system_prompt=request.system_prompt,
+    )
+
+
+def test_previewed_text_is_the_text_ollama_sends() -> None:
+    """R13: the shown system and user prompt are in the real request body, in order."""
+    request, generator = _prepare("ollama", model="m", host="http://192.0.2.1:11434")
+
+    with patch(
+        "urllib.request.urlopen", return_value=_ollama_response({"response": "ok"})
+    ) as mock_urlopen:
+        send_narrative(generator, request)
+
+    sent = json.loads(mock_urlopen.call_args.args[0].data)
+    shown_system, shown_user = _shown_prompts(request)
+    assert sent["prompt"] == f"{shown_system}\n\n{shown_user}"
+    assert _DOSSIER in sent["prompt"]
+    assert _POSTING in sent["prompt"]
+    assert mock_urlopen.call_args.args[0].full_url.startswith("http://192.0.2.1:11434/")
+
+
+@requires_anthropic
+def test_previewed_text_is_the_text_anthropic_sends() -> None:
+    """R13: the shown prompts are the ``system`` and user message the SDK is given."""
+    from anthropic.types import TextBlock
+
+    with patch("anthropic.Anthropic") as mock_anthropic_cls:
+        client = mock_anthropic_cls.return_value
+        client.messages.create.return_value = SimpleNamespace(
+            content=[TextBlock(type="text", text="Summary.")], stop_reason="end_turn"
+        )
+        request, generator = _prepare("anthropic")
+        send_narrative(generator, request)
+
+    kwargs = client.messages.create.call_args.kwargs
+    shown_system, shown_user = _shown_prompts(request)
+    assert kwargs["system"] == shown_system
+    assert kwargs["messages"] == [{"role": "user", "content": shown_user}]
+
+
+@requires_openai
+def test_previewed_text_is_the_text_openai_sends() -> None:
+    """R13: the shown prompts are the two messages the SDK is given."""
+    with patch("openai.OpenAI") as mock_openai_cls:
+        client = mock_openai_cls.return_value
+        client.chat.completions.create.return_value = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="Summary."))]
+        )
+        request, generator = _prepare("openai")
+        send_narrative(generator, request)
+
+    messages = client.chat.completions.create.call_args.kwargs["messages"]
+    shown_system, shown_user = _shown_prompts(request)
+    assert messages == [
+        {"role": "system", "content": shown_system},
+        {"role": "user", "content": shown_user},
+    ]
+
+
+@requires_gemini
+def test_previewed_text_is_the_text_gemini_sends() -> None:
+    """R13: the shown prompts are the contents and system instruction the SDK is given."""
+    with patch("google.genai.Client") as mock_client_cls:
+        client = mock_client_cls.return_value
+        client.models.generate_content.return_value = SimpleNamespace(text="Summary.")
+        request, generator = _prepare("gemini")
+        send_narrative(generator, request)
+
+    kwargs = client.models.generate_content.call_args.kwargs
+    shown_system, shown_user = _shown_prompts(request)
+    assert kwargs["contents"] == shown_user
+    assert kwargs["config"].system_instruction == shown_system
+
+
+def test_generators_still_default_to_the_built_in_system_prompt() -> None:
+    """A direct ``generate(prompt)`` call (the live tests) sends the built-in system prompt."""
+    with patch(
+        "urllib.request.urlopen", return_value=_ollama_response({"response": "ok"})
+    ) as mock_urlopen:
+        OllamaNarrativeGenerator(model="m").generate("the prompt")
+
+    sent = json.loads(mock_urlopen.call_args.args[0].data)
+    assert sent["prompt"].startswith("You are a career narrative assistant.")
+    assert sent["prompt"].endswith("\n\nthe prompt")
+
+
+def test_remote_ollama_is_not_labelled_local() -> None:
+    """R13: the preview names a non-loopback Ollama "remote host", never "local"."""
+    request, _ = _prepare("ollama", model="m", host="http://192.0.2.1:11434")
+    loopback, _ = _prepare("ollama", model="m")
+
+    assert request.display_name == "Ollama (remote host)"
+    assert "local" not in request.preview_text().split("--- System prompt")[0]
+    assert request.to_dict()["display_name"] == "Ollama (remote host)"
+    assert loopback.display_name == PROVIDERS["ollama"].display_name
+
+
+@pytest.mark.parametrize("tone", ["executive-tactical", "analytical", "plain"])
+def test_tone_line_reads_the_same_for_any_style(tone: str) -> None:
+    """The tone hint has no article to get wrong ("a executive-tactical")."""
+    prompt = build_narrative_prompt("facts", "posting", tone_style=tone)
+
+    assert f"Tone: {tone}. " in prompt
+    assert " a " + tone not in prompt
+    assert "Tone:" not in build_narrative_prompt("facts", "posting")

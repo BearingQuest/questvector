@@ -15,6 +15,7 @@ GUI toolkit, or pywebview runtime is required to test the bridge logic.
 
 from __future__ import annotations
 
+import hmac
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -28,9 +29,11 @@ from questvector.core.exporter import export_resume, resolve_bundle_path
 from questvector.core.guardrails import check_narrative
 from questvector.core.llm import (
     PROVIDERS,
-    build_narrative_prompt,
-    create_narrative_generator,
+    NarrativeGenerator,
+    NarrativeRequest,
     dossier_context_for_prompt,
+    prepare_narrative,
+    send_narrative,
 )
 from questvector.core.markdown_parser import parse_dossier
 from questvector.core.models import MissionTemplate
@@ -48,7 +51,7 @@ def _template_search_dirs(workspace_dir: Path) -> list[Path]:
         workspace_dir: The workspace directory.
 
     Returns:
-        ``templates/starter`` (built-in, spec Section 4), then
+        ``templates/starter`` (built-in, R1 and ADR-0009), then
         ``templates/community`` (contributions per ``CONTRIBUTING_TEMPLATES.md``),
         then ``templates/`` itself as a final fallback.
     """
@@ -86,6 +89,21 @@ def _err(exc: Exception) -> dict[str, Any]:
         ``{"ok": False, "error": "<message>"}``.
     """
     return {"ok": False, "error": str(exc)}
+
+
+def _token_matches(token: object, request: NarrativeRequest) -> bool:
+    """Return whether a page-supplied confirmation token is the hash of ``request``.
+
+    Args:
+        token: The value the page sent back; anything that is not a string never matches.
+        request: The request rebuilt from the workspace.
+
+    Returns:
+        ``True`` only for an exact match.
+    """
+    if not isinstance(token, str):
+        return False
+    return hmac.compare_digest(token.encode("utf-8"), request.token().encode("utf-8"))
 
 
 class Api:
@@ -320,16 +338,46 @@ class Api:
         ]
         return _ok({"providers": providers})
 
-    def generate_narrative(self, dir_path: str, jd_text: str, passphrase: str) -> dict[str, Any]:
-        """Generate an LLM narrative summary for the current dossier + JD.
+    @staticmethod
+    def _prepare_narrative(
+        dir_path: str, jd_text: str, passphrase: str
+    ) -> tuple[NarrativeRequest, NarrativeGenerator, str]:
+        """Build the narrative request from the workspace, sending nothing.
 
-        This is an explicit, user-triggered UI action rather than an
-        automatic background call, since invoking it makes an outbound
-        network request to the configured LLM provider -- except for the
-        local Ollama provider, which never leaves the machine (see
-        :mod:`questvector.core.llm` for why the other three are a
-        deliberate, documented departure from the spec's "Zero-Cloud"
-        claim).
+        Both steps of the desktop narrative flow call this, so the second step
+        recomputes the request from the files instead of trusting the page.
+
+        Args:
+            dir_path: Absolute path to the workspace directory.
+            jd_text: Raw job description text.
+            passphrase: The vault passphrase (never persisted).
+
+        Returns:
+            The request, its generator, and the dossier text that is sent.
+
+        Raises:
+            QuestVectorError: If the dossier or vault can't be read, no provider is
+                stored, or the provider's generator can't be built.
+        """
+        workspace_dir = Path(dir_path)
+        dossier = parse_dossier(workspace_dir)
+        vault_data = load_vault(workspace_dir / _VAULT_FILENAME, passphrase)
+        if not vault_data.llm_provider:
+            raise LLMError("No LLM provider configured yet -- store one in the Vault tab first")
+        dossier_context = dossier_context_for_prompt(dossier)
+        request, generator = prepare_narrative(
+            vault_data.llm_provider,
+            api_key=vault_data.api_key_for(vault_data.llm_provider),
+            model=vault_data.llm_model,
+            host=vault_data.llm_host,
+            timeout=vault_data.llm_timeout,
+            dossier_context=dossier_context,
+            job_description=jd_text,
+        )
+        return request, generator, dossier_context
+
+    def preview_narrative(self, dir_path: str, jd_text: str, passphrase: str) -> dict[str, Any]:
+        """Step 1 of Generate Narrative: show what would be sent. Nothing is sent.
 
         Args:
             dir_path: Absolute path to the workspace directory.
@@ -338,26 +386,56 @@ class Api:
                 (never persisted).
 
         Returns:
-            A bridge response wrapping the cleaned narrative text (``narrative``), what the
-            output check removed (``removed``) and the sentences to review (``flags``).
+            A bridge response wrapping the provider, model, destination, the system
+            and user prompt exactly as they would be sent, ``remote`` (``True``
+            when the window must ask before sending), ``notice`` (a sentence for a
+            request that stays on this machine) and ``token``, a hash of that exact
+            content that :meth:`generate_narrative` must be given back. The API key
+            is never included.
         """
         try:
-            workspace_dir = Path(dir_path)
-            dossier = parse_dossier(workspace_dir)
-            vault_path = workspace_dir / _VAULT_FILENAME
-            vault_data = load_vault(vault_path, passphrase)
-            if not vault_data.llm_provider:
-                raise LLMError("No LLM provider configured yet -- store one in the Vault tab first")
-            generator = create_narrative_generator(
-                vault_data.llm_provider,
-                api_key=vault_data.api_key_for(vault_data.llm_provider),
-                model=vault_data.llm_model,
-                host=vault_data.llm_host,
-                timeout=vault_data.llm_timeout,
+            request, _generator, _context = self._prepare_narrative(dir_path, jd_text, passphrase)
+            return _ok(request.to_dict())
+        except QuestVectorError as exc:
+            return _err(exc)
+
+    def generate_narrative(
+        self, dir_path: str, jd_text: str, passphrase: str, token: str = ""
+    ) -> dict[str, Any]:
+        """Step 2 of Generate Narrative: send the request and check the summary.
+
+        This is an explicit, user-triggered UI action rather than an automatic
+        background call. The request is rebuilt from the workspace here, and a
+        request that leaves this machine (:func:`questvector.core.llm.is_remote`)
+        is sent only if ``token`` equals the hash of what was rebuilt, so the page
+        cannot change what is sent, and a dossier, posting, provider or model
+        changed since the preview sends nothing. A request that stays on this
+        machine (Ollama on a loopback host) needs no token. See
+        :mod:`questvector.core.llm` and ADR-0034.
+
+        Args:
+            dir_path: Absolute path to the workspace directory.
+            jd_text: Raw job description text.
+            passphrase: The vault passphrase, entered by the user in the UI
+                (never persisted).
+            token: The ``token`` from :meth:`preview_narrative`.
+
+        Returns:
+            A bridge response wrapping the cleaned narrative text (``narrative``), what the
+            output check removed (``removed``) and the sentences to review (``flags``). A
+            missing or non-matching token for a remote request returns an error and sends
+            nothing.
+        """
+        try:
+            request, generator, dossier_context = self._prepare_narrative(
+                dir_path, jd_text, passphrase
             )
-            dossier_context = dossier_context_for_prompt(dossier)
-            prompt = build_narrative_prompt(dossier_context, jd_text)
-            checked = check_narrative(generator.generate(prompt), dossier_context)
+            if request.remote and not _token_matches(token, request):
+                raise LLMError(
+                    "Nothing was sent: what would be sent no longer matches what was shown "
+                    "(or it was never confirmed). Press Generate Narrative again."
+                )
+            checked = check_narrative(send_narrative(generator, request), dossier_context)
             return _ok(
                 {
                     "narrative": checked.text,

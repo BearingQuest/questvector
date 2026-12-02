@@ -1,9 +1,9 @@
 """Mission template loading, YAML schema validation, and weight auto-fix.
 
-Spec reference: MASTER_DEVELOPER_SPEC.pdf Section 2 lists a "YAML Schema
-Validator" and Section 3 defines ``qv template validate <path> [--fix]
-[--json]`` as "Lints community mission YAML files, auto-adjusts weightings
-to 1.00." The spec itself never publishes the YAML schema, and this
+Governing records: R6 and R7 (docs/PRD.md) and ADR-0003. The original design
+spec listed a "YAML Schema Validator" and defined ``qv template validate
+<path> [--fix] [--json]`` as "Lints community mission YAML files, auto-adjusts
+weightings to 1.00." It never published the YAML schema, and this
 project's ``CONTRIBUTING_TEMPLATES.md`` (also AI-authored, independently of
 this build) publishes a *different* one. This module's schema reconciles
 the two rather than picking one over the other::
@@ -39,9 +39,13 @@ omitted (the matching engine then falls back to scoring that category
 against the full job-description keyword set — see
 :mod:`questvector.core.matcher`). Every other top-level section is
 optional. For backward compatibility with templates written against this
-build's original (pre-reconciliation) schema, a flat ``id``/``title`` at
-the document root is still accepted when ``mission_id``/``metadata`` are
-absent.
+build's original (pre-reconciliation) schema, two legacy forms are still
+accepted, silently (backlog item 1 decided to keep them, and not to warn):
+
+* A flat ``id`` or ``title`` at the document root. Each is a per-key
+  fallback: ``mission_id`` wins over ``id``, and ``metadata.title`` wins
+  over a root ``title``, whether or not ``metadata`` exists.
+* A plain ``.yaml`` or ``.yml`` file name instead of ``.qv-mission.yaml``.
 """
 
 from __future__ import annotations

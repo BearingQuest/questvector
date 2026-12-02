@@ -1,12 +1,13 @@
 """Compiles a dossier (and optional match result) into a PDF or DOCX bundle.
 
-Spec reference: MASTER_DEVELOPER_SPEC.pdf Section 3 defines ``qv export
---bundle <name> --format <pdf|docx>`` as compiling "tailored resume and
-narrative dossier into formatted PDF." The spec's visual theme (Section 1)
-is for the interactive HUD application, not the exported document, so —
-per the Stage 1 blueprint — this module uses a plain, professional document
-layout rather than importing the neon HUD palette into a resume, which
-would be inappropriate for a document meant to be read by human recruiters.
+Governing requirements: R8 (bundle export) and R9 (the screening-software-safe
+resume). The original design spec defined ``qv export --bundle <name> --format
+<pdf|docx>`` as compiling "tailored resume and narrative dossier into
+formatted PDF." The HUD theme is for the interactive application, not the
+exported document, so — per the Stage 1 blueprint — this module uses a plain,
+professional document layout rather than importing the neon HUD palette into
+a resume, which would be inappropriate for a document meant to be read by
+human recruiters.
 """
 
 from __future__ import annotations

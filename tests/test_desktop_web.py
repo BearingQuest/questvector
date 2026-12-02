@@ -163,3 +163,55 @@ def test_export_shows_the_file_check_lines_and_failure_as_text() -> None:
 
     assert "check.lines" in source
     assert "FILE CHECK FAILED" in source
+
+
+def test_send_panel_exists_hidden_and_has_send_and_cancel() -> None:
+    """R13: the confirmation panel is in the page, starts hidden and has Send and Cancel."""
+    html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    source = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+    assert re.search(r'<div class="send-preview hidden" id="send-preview">', html)
+    for element_id in (
+        "send-preview-summary",
+        "send-preview-text",
+        "btn-send-narrative",
+        "btn-cancel-narrative",
+        "narrative-local-note",
+    ):
+        assert f'id="{element_id}"' in html
+        assert f'"{element_id}"' in source
+
+
+def test_send_panel_is_filled_as_text_only() -> None:
+    """R13 (ADR-0029): the prompt text reaches the panel through textContent, never markup."""
+    source = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+    for element_id in ("send-preview-summary", "send-preview-text", "narrative-local-note"):
+        assert re.search(rf'getElementById\("{element_id}"\)\.textContent\s*=', source)
+    for api in BANNED_JS:
+        assert api not in source
+
+
+def test_generate_is_two_steps_and_a_remote_request_waits_for_send() -> None:
+    """R13: the page previews first; only Send passes the token; Cancel sends nothing."""
+    source = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+    assert source.count("api.generate_narrative(") == 1  # the one call site: sendNarrative
+    assert source.count("api.preview_narrative(") == 1
+    click = source[source.index('"btn-generate-narrative").addEventListener') :]
+    local_branch, remote_rest = click.split("pendingNarrative = {", 1)
+    assert 'return sendNarrative(dir, jdText, passphrase, "")' in local_branch  # local only
+    assert "if (!request.remote)" in local_branch
+    assert "sendNarrative(" not in remote_rest.split('"btn-send-narrative"')[0]
+    send = source[source.index('"btn-send-narrative").addEventListener') :]
+    assert (
+        "sendNarrative(dir, jdText, passphrase, token)" in send.split('"btn-cancel-narrative"')[0]
+    )
+    cancel = source[source.index('"btn-cancel-narrative").addEventListener') :]
+    assert "sendNarrative(" not in cancel.split("// --- Bridge readiness")[0]
+    assert '"NOT SENT"' in cancel
+
+
+def test_loopback_ollama_shows_the_one_line_note_and_no_panel() -> None:
+    """R13: a request that stays on this machine fills the note and never shows the panel."""
+    source = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+    branch = source[source.index("if (!request.remote)") :].split("pendingNarrative = {", 1)[0]
+    assert 'getElementById("narrative-local-note").textContent = request.notice' in branch
+    assert 'classList.remove("hidden")' not in branch

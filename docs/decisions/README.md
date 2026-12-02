@@ -45,3 +45,4 @@ and README. Their dates are the date each decision first appears in the repo.
 | [0031](0031-weekly-default-model-check.md) | Weekly check for retired default models, in CI only | Accepted | 2026-11-26 |
 | [0032](0032-summary-guardrails-resume-export-file-check.md) | Summary guardrails, resume-style export and a check of the exported file | Accepted | 2026-11-27 |
 | [0033](0033-score-coverage-and-relevance.md) | Score as coverage plus relevance, and a low-relevance alert level | Accepted; partly supersedes 0006 | 2026-11-28 |
+| [0034](0034-show-and-confirm-what-is-sent.md) | Show and confirm what is sent to a remote provider | Accepted | 2026-12-01 |

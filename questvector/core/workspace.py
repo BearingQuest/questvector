@@ -1,13 +1,13 @@
 """Local workspace management: init, starter templates, and file locking.
 
-Spec reference: MASTER_DEVELOPER_SPEC.pdf Section 2 describes the browser's
-File System Access API locking onto "the user's local career directory"
-with "real-time disk sync." There is no Python/desktop equivalent of that
-browser permission model, so this module works directly against the local
-filesystem via :mod:`pathlib`, and — per Stage 1 blueprint edge case #4
-(no concurrent-write strategy was specified) — adds an explicit, advisory
-file lock so the CLI and the desktop app do not corrupt dossier files if run
-against the same workspace at the same time.
+Governing requirement: R1 (docs/PRD.md; R23 is the browser equivalent). The
+original design spec described the browser's File System Access API locking
+onto "the user's local career directory" with "real-time disk sync." There is
+no Python/desktop equivalent of that browser permission model, so this module
+works directly against the local filesystem via :mod:`pathlib`, and — per
+Stage 1 blueprint edge case #4 (no concurrent-write strategy was specified) —
+adds an explicit, advisory file lock so the CLI and the desktop app do not
+corrupt dossier files if run against the same workspace at the same time.
 """
 
 from __future__ import annotations

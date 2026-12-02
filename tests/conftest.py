@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from confirm_send import answer_confirmation
 
 from questvector.core import vault, workspace
 
@@ -85,3 +86,9 @@ def sample_job_description() -> str:
         "Kubernetes experience, strong CI/CD automation background, and "
         "proven leadership managing engineering teams and budgets."
     )
+
+
+@pytest.fixture()
+def confirm_yes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Answer "y" at a terminal to the CLI's question before a remote send (ADR-0034)."""
+    answer_confirmation(monkeypatch, "y\n")

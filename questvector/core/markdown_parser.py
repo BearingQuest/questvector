@@ -1,11 +1,11 @@
 """Markdown AST parser for the QuestVector dossier documents.
 
-Spec reference: MASTER_DEVELOPER_SPEC.pdf Section 2 describes a Rust-compiled
-Wasm "Markdown AST Parser." The spec does not define QuestVector's own
-Markdown dialect, so this module documents the schema this implementation
-assumes (a deliberate design decision made per the Stage 1 blueprint, since
-this build targets a generic/standalone schema rather than any specific
-existing document format):
+Governing requirement: R2 (docs/PRD.md); keyword normalization is ADR-0027. The
+original design spec described a Rust-compiled Wasm "Markdown AST Parser" but
+did not define QuestVector's own Markdown dialect, so this module documents
+the schema this implementation assumes (a deliberate design decision made per
+the Stage 1 blueprint, since this build targets a generic/standalone schema
+rather than any specific existing document format):
 
     ## <Heading text>
     - <bullet line>

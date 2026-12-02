@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
+from confirm_send import generate_confirmed
 from export_text import pdf_text
 
 from questvector import cli
@@ -160,7 +161,7 @@ def test_generate_narrative_success_with_mocked_llm(tmp_path: Path) -> None:
 
     with patch("questvector.core.llm.AnthropicNarrativeGenerator") as mock_generator_cls:
         mock_generator_cls.return_value.generate.return_value = "Generated summary."
-        response = api.generate_narrative(str(workspace_dir), "some jd text", "pass")
+        response = generate_confirmed(api, workspace_dir, "some jd text", "pass")
 
     assert response["ok"] is True
     assert response["data"]["narrative"] == "Generated summary."
@@ -182,7 +183,7 @@ def test_generate_narrative_strips_and_flags_in_the_result(tmp_path: Path) -> No
         mock_generator_cls.return_value.generate.return_value = (
             "I ran AWS and Datadog.\n\n*Note: no SOC 2.*"
         )
-        response = api.generate_narrative(str(workspace_dir), "some jd text", "pass")
+        response = generate_confirmed(api, workspace_dir, "some jd text", "pass")
 
     assert response["ok"] is True
     data = response["data"]
@@ -423,3 +424,178 @@ def test_sync_ast_low_relevance_data_has_no_score_percentage(tmp_path: Path) -> 
     assert data["coverage_text"] == "not scored (low relevance)"
     assert set(data["category_coverage_texts"]) == {"-"}
     assert "%" not in data["coverage_text"] + "".join(data["category_coverage_texts"])
+
+
+# --- R13: show, then confirm with a token (ADR-0034) ---------------------------------
+
+_KEY = "sk-fake-key-for-the-bridge"
+_JD = "Looking for AWS Terraform experience"
+
+
+def _workspace_with_vault(tmp_path: Path, data: vault.VaultData) -> Path:
+    workspace_dir = tmp_path / "ws"
+    Api().launch_workspace(str(workspace_dir))
+    (workspace_dir / "Capabilities.md").write_text(
+        "## Cloud\n- Ran AWS with Terraform\n", encoding="utf-8"
+    )
+    vault.save_vault(workspace_dir / ".questvector.vault", "pass", data)
+    return workspace_dir
+
+
+def _anthropic_workspace(tmp_path: Path) -> Path:
+    data = vault.VaultData(llm_provider="anthropic", llm_api_keys={"anthropic": _KEY})
+    return _workspace_with_vault(tmp_path, data)
+
+
+def _ollama_ok() -> MagicMock:
+    response = MagicMock()
+    response.__enter__.return_value.read.return_value = json.dumps(
+        {"response": "I ran AWS."}
+    ).encode()
+    return response
+
+
+def test_preview_narrative_shows_the_request_and_sends_nothing(tmp_path: Path) -> None:
+    """R13: step 1 returns provider, model, destination, both prompts and a token; no call."""
+    workspace_dir = _anthropic_workspace(tmp_path)
+
+    with patch("questvector.core.llm.AnthropicNarrativeGenerator") as generator_cls:
+        response = Api().preview_narrative(str(workspace_dir), _JD, "pass")
+
+    assert response["ok"] is True
+    data = response["data"]
+    generator_cls.return_value.generate.assert_not_called()
+    assert data["remote"] is True
+    assert data["provider"] == "anthropic"
+    assert data["destination"] == "api.anthropic.com"
+    assert "Ran AWS with Terraform" in data["user_prompt"]
+    assert _JD in data["user_prompt"]
+    assert data["system_prompt"].startswith("You are a career narrative assistant")
+    assert len(data["token"]) == 64
+    assert _KEY not in json.dumps(response)
+
+
+def test_generate_narrative_sends_the_previewed_text_with_the_token(tmp_path: Path) -> None:
+    """R13: with the matching token it sends, and the generator gets exactly the shown prompts."""
+    workspace_dir = _anthropic_workspace(tmp_path)
+    api = Api()
+
+    with patch("questvector.core.llm.AnthropicNarrativeGenerator") as generator_cls:
+        generate = generator_cls.return_value.generate
+        generate.return_value = "I ran AWS."
+        preview = api.preview_narrative(str(workspace_dir), _JD, "pass")["data"]
+        response = api.generate_narrative(str(workspace_dir), _JD, "pass", preview["token"])
+
+    assert response["ok"] is True
+    assert generate.call_args.args[0] == preview["user_prompt"]
+    assert generate.call_args.kwargs["system_prompt"] == preview["system_prompt"]
+
+
+@pytest.mark.parametrize("token", ["", "0" * 64, "not-a-token", "tôken-ünïcode", None, 123])
+def test_generate_narrative_refuses_a_missing_or_wrong_token(tmp_path: Path, token: object) -> None:
+    """R13: a remote request without the matching token sends nothing and never raises."""
+    workspace_dir = _anthropic_workspace(tmp_path)
+
+    with patch("questvector.core.llm.AnthropicNarrativeGenerator") as generator_cls:
+        response = Api().generate_narrative(str(workspace_dir), _JD, "pass", token)  # type: ignore[arg-type]
+
+    assert response["ok"] is False
+    assert "Nothing was sent" in response["error"]
+    generator_cls.return_value.generate.assert_not_called()
+
+
+def test_generate_narrative_without_the_token_argument_sends_nothing(tmp_path: Path) -> None:
+    """R13: the old three-argument call can no longer reach a remote provider."""
+    workspace_dir = _anthropic_workspace(tmp_path)
+
+    with patch("questvector.core.llm.AnthropicNarrativeGenerator") as generator_cls:
+        response = Api().generate_narrative(str(workspace_dir), _JD, "pass")
+
+    assert response["ok"] is False
+    generator_cls.return_value.generate.assert_not_called()
+
+
+@pytest.mark.parametrize("change", ["dossier", "posting", "model"])
+def test_generate_narrative_refuses_when_the_request_changed_after_the_preview(
+    tmp_path: Path, change: str
+) -> None:
+    """R13: a dossier, posting or model changed between the steps sends nothing."""
+    workspace_dir = _anthropic_workspace(tmp_path)
+    api = Api()
+    jd = _JD
+
+    with patch("questvector.core.llm.AnthropicNarrativeGenerator") as generator_cls:
+        token = api.preview_narrative(str(workspace_dir), jd, "pass")["data"]["token"]
+        if change == "dossier":
+            (workspace_dir / "Capabilities.md").write_text(
+                "## Cloud\n- Ran AWS with Terraform\n- Also ran Kubernetes\n", encoding="utf-8"
+            )
+        elif change == "posting":
+            jd = _JD + " and Kubernetes"
+        else:
+            vault.save_vault(
+                workspace_dir / ".questvector.vault",
+                "pass",
+                vault.VaultData(
+                    llm_provider="anthropic",
+                    llm_model="another-model",
+                    llm_api_keys={"anthropic": _KEY},
+                ),
+            )
+        response = api.generate_narrative(str(workspace_dir), jd, "pass", token)
+
+    assert response["ok"] is False
+    assert "no longer matches" in response["error"]
+    generator_cls.return_value.generate.assert_not_called()
+
+
+def test_preview_narrative_errors_stay_in_the_envelope(tmp_path: Path) -> None:
+    workspace_dir = _workspace_with_vault(tmp_path, vault.VaultData())
+
+    no_provider = Api().preview_narrative(str(workspace_dir), _JD, "pass")
+    wrong_pass = Api().preview_narrative(str(workspace_dir), _JD, "wrong")
+
+    assert no_provider["ok"] is False
+    assert "No LLM provider" in no_provider["error"]
+    assert wrong_pass["ok"] is False
+
+
+def test_loopback_ollama_needs_no_token_and_the_window_is_told(tmp_path: Path) -> None:
+    """R13: local Ollama is unchanged: no confirmation, sent without a token, with a notice."""
+    workspace_dir = _workspace_with_vault(
+        tmp_path, vault.VaultData(llm_provider="ollama", llm_model="m")
+    )
+    api = Api()
+
+    with patch("urllib.request.urlopen", return_value=_ollama_ok()) as mock_urlopen:
+        preview = api.preview_narrative(str(workspace_dir), _JD, "pass")
+        mock_urlopen.assert_not_called()  # step 1 never sends
+        response = api.generate_narrative(str(workspace_dir), _JD, "pass")
+
+    assert preview["data"]["remote"] is False
+    assert "is on this machine: nothing leaves it." in preview["data"]["notice"]
+    assert response["ok"] is True
+    assert response["data"]["narrative"] == "I ran AWS."
+    mock_urlopen.assert_called_once()
+
+
+def test_ollama_on_another_host_is_remote_in_the_window_too(tmp_path: Path) -> None:
+    """R13: a non-loopback Ollama host needs the token, like the three cloud providers."""
+    workspace_dir = _workspace_with_vault(
+        tmp_path,
+        vault.VaultData(llm_provider="ollama", llm_model="m", llm_host="http://192.0.2.1:11434"),
+    )
+    api = Api()
+
+    with patch("urllib.request.urlopen", return_value=_ollama_ok()) as mock_urlopen:
+        preview = api.preview_narrative(str(workspace_dir), _JD, "pass")
+        refused = api.generate_narrative(str(workspace_dir), _JD, "pass", "")
+        mock_urlopen.assert_not_called()
+        sent = api.generate_narrative(str(workspace_dir), _JD, "pass", preview["data"]["token"])
+
+    assert preview["data"]["remote"] is True
+    assert preview["data"]["destination"] == "http://192.0.2.1:11434"
+    assert preview["data"]["display_name"] == "Ollama (remote host)"
+    assert preview["data"]["notice"] is None
+    assert refused["ok"] is False
+    assert sent["ok"] is True

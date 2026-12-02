@@ -9,9 +9,10 @@ import re
 import shutil
 from datetime import date
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
+from confirm_send import answer_confirmation
 from export_text import docx_text, pdf_text
 
 from questvector import __version__, cli
@@ -193,6 +194,7 @@ def test_sync_ast_human_readable_output_shows_gaps(
     assert "G-Force Match" in out
 
 
+@pytest.mark.usefixtures("confirm_yes")
 def test_export_with_narrative_calls_llm_generator(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -235,6 +237,7 @@ def _narrative_export(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, narrative: str, *extra: str
 ) -> Path:
     """Run ``qv export --narrative`` with a mocked provider returning ``narrative``."""
+    answer_confirmation(monkeypatch)
     workspace_dir = tmp_path / "ws"
     cli.main(["launch", "--dir", str(workspace_dir)])
     (workspace_dir / "Capabilities.md").write_text(
@@ -812,6 +815,7 @@ def test_resume_pdf_reports_its_page_count_and_json_carries_it(
     assert payload["notes"][0].startswith("Moved 1 role(s)")
 
 
+@pytest.mark.usefixtures("confirm_yes")
 def test_contact_details_never_reach_the_narrative_prompt(
     resume_workspace: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -977,3 +981,193 @@ def test_resume_pdf_export_is_not_run_through_the_docx_check(
     out = capsys.readouterr().out
     assert "PDF pages: 1" in out
     assert "Check " not in out
+
+
+# --- R13: show and confirm what is sent (ADR-0034) ----------------------------------
+
+
+def _narrative_args(workspace_dir: Path, jd_path: Path, *extra: str) -> list[str]:
+    return [
+        "export",
+        "--dir",
+        str(workspace_dir),
+        "--bundle",
+        "out",
+        "--format",
+        "pdf",
+        "--target",
+        str(jd_path),
+        "--template",
+        "devops-senior-mgr",
+        "--narrative",
+        *extra,
+    ]
+
+
+def _narrative_workspace(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    data: vault.VaultData,
+) -> tuple[Path, Path]:
+    """A workspace with a one-bullet dossier, a posting and a vault holding ``data``."""
+    workspace_dir = tmp_path / "ws"
+    cli.main(["launch", "--dir", str(workspace_dir)])
+    (workspace_dir / "Capabilities.md").write_text(
+        "## Cloud\n- Ran AWS with Terraform for platform teams\n", encoding="utf-8"
+    )
+    jd_path = tmp_path / "jd.txt"
+    jd_path.write_text("Looking for AWS Terraform experience", encoding="utf-8")
+    monkeypatch.setattr(cli.getpass, "getpass", lambda *_a, **_k: "pass")
+    vault.save_vault(workspace_dir / ".questvector.vault", "pass", data)
+    capsys.readouterr()  # drop what `launch` printed
+    return workspace_dir, jd_path
+
+
+_ANTHROPIC = vault.VaultData(llm_provider="anthropic", llm_api_keys={"anthropic": "sk-fake-key"})
+_OLLAMA_LAN = vault.VaultData(
+    llm_provider="ollama", llm_model="m", llm_host="http://192.0.2.1:11434"
+)
+_OLLAMA_LOOPBACK = vault.VaultData(llm_provider="ollama", llm_model="m")
+
+
+def _ollama_ok() -> MagicMock:
+    """A fake ``urlopen`` result holding one Ollama answer."""
+    response = MagicMock()
+    response.__enter__.return_value.read.return_value = json.dumps(
+        {"response": "I ran AWS."}
+    ).encode()
+    return response
+
+
+@pytest.mark.parametrize("answer", ["n\n", "N\n", "\n", "", "no\n", "maybe\n", "yep\n", "ye\n"])
+def test_remote_narrative_not_confirmed_sends_nothing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    answer: str,
+) -> None:
+    """R13: anything but y or yes (an empty line, end of input) sends nothing and writes no file."""
+    workspace_dir, jd_path = _narrative_workspace(tmp_path, monkeypatch, capsys, _ANTHROPIC)
+    answer_confirmation(monkeypatch, answer)
+
+    with patch("questvector.core.llm.AnthropicNarrativeGenerator") as generator_cls:
+        exit_code = cli.main(_narrative_args(workspace_dir, jd_path))
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    generator_cls.return_value.generate.assert_not_called()
+    assert "Nothing was sent" in captured.err
+    assert "Ran AWS with Terraform" in captured.err  # the preview was shown first
+    assert not list((workspace_dir / "bundles").glob("*"))
+
+
+@pytest.mark.parametrize("answer", ["y\n", "Y\n", "yes\n", "YES\n", "  yes  \n"])
+def test_remote_narrative_confirmed_sends_the_previewed_text(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    answer: str,
+) -> None:
+    """R13: after y or yes it sends, and the text shown is the text the generator was given."""
+    workspace_dir, jd_path = _narrative_workspace(tmp_path, monkeypatch, capsys, _ANTHROPIC)
+    answer_confirmation(monkeypatch, answer)
+
+    with patch("questvector.core.llm.AnthropicNarrativeGenerator") as generator_cls:
+        generate = generator_cls.return_value.generate
+        generate.return_value = "I ran AWS."
+        exit_code = cli.main(_narrative_args(workspace_dir, jd_path))
+
+    err = capsys.readouterr().err
+    assert exit_code == 0
+    generate.assert_called_once()
+    prompt, system = generate.call_args.args[0], generate.call_args.kwargs["system_prompt"]
+    assert prompt in err
+    assert system in err
+    assert "Anthropic (Claude) (claude-sonnet-5-5)? [y/N]" in err
+    assert "api.anthropic.com" in err
+    assert "sk-fake-key" not in err
+    assert (workspace_dir / "bundles" / "out.pdf").exists()
+
+
+def test_remote_narrative_without_a_terminal_refuses_instead_of_hanging(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """R13: with stdin not a terminal there is no confirmation, so nothing is sent."""
+    workspace_dir, jd_path = _narrative_workspace(tmp_path, monkeypatch, capsys, _ANTHROPIC)
+    answer_confirmation(monkeypatch, "y\n", tty=False)  # even a waiting "y" is not read
+
+    with patch("questvector.core.llm.AnthropicNarrativeGenerator") as generator_cls:
+        exit_code = cli.main(_narrative_args(workspace_dir, jd_path))
+
+    err = capsys.readouterr().err
+    assert exit_code == 1
+    generator_cls.return_value.generate.assert_not_called()
+    assert "needs a terminal" in err
+    assert not list((workspace_dir / "bundles").glob("*"))
+
+
+def test_remote_narrative_json_output_stays_json(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """R13: the preview and the question go to stderr, so --json stdout is still one JSON object."""
+    workspace_dir, jd_path = _narrative_workspace(tmp_path, monkeypatch, capsys, _ANTHROPIC)
+    answer_confirmation(monkeypatch)
+
+    with patch("questvector.core.llm.AnthropicNarrativeGenerator") as generator_cls:
+        generator_cls.return_value.generate.return_value = "I ran AWS."
+        exit_code = cli.main(_narrative_args(workspace_dir, jd_path, "--json"))
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert json.loads(captured.out)["narrative"]["text"] == "I ran AWS."
+    assert "Nothing has been sent yet" in captured.err
+
+
+def test_ollama_on_another_host_is_remote_and_asks_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """R13: Ollama at a non-loopback address is remote: no request is made without a yes."""
+    workspace_dir, jd_path = _narrative_workspace(tmp_path, monkeypatch, capsys, _OLLAMA_LAN)
+    answer_confirmation(monkeypatch, "n\n")
+
+    with patch("urllib.request.urlopen") as mock_urlopen:
+        exit_code = cli.main(_narrative_args(workspace_dir, jd_path))
+
+    err = capsys.readouterr().err
+    assert exit_code == 1
+    mock_urlopen.assert_not_called()
+    assert "http://192.0.2.1:11434" in err
+    assert "Send this to Ollama (remote host) (m)? [y/N]" in err
+    assert "Ollama (local" not in err
+
+
+def test_ollama_on_another_host_sends_after_a_yes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    workspace_dir, jd_path = _narrative_workspace(tmp_path, monkeypatch, capsys, _OLLAMA_LAN)
+    answer_confirmation(monkeypatch)
+
+    with patch("urllib.request.urlopen", return_value=_ollama_ok()) as mock_urlopen:
+        exit_code = cli.main(_narrative_args(workspace_dir, jd_path))
+
+    assert exit_code == 0
+    assert mock_urlopen.call_args.args[0].full_url == "http://192.0.2.1:11434/api/generate"
+
+
+def test_loopback_ollama_sends_without_asking_and_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """R13: local Ollama is unchanged (no question, works without a terminal); one line says so."""
+    workspace_dir, jd_path = _narrative_workspace(tmp_path, monkeypatch, capsys, _OLLAMA_LOOPBACK)
+    answer_confirmation(monkeypatch, "", tty=False)
+
+    with patch("urllib.request.urlopen", return_value=_ollama_ok()) as mock_urlopen:
+        exit_code = cli.main(_narrative_args(workspace_dir, jd_path))
+
+    err = capsys.readouterr().err
+    assert exit_code == 0
+    mock_urlopen.assert_called_once()
+    assert "is on this machine: nothing leaves it." in err
+    assert "[y/N]" not in err
+    assert "Nothing has been sent yet" not in err

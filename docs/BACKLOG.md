@@ -11,6 +11,20 @@ or drift. Known starting points:
   `fix/ci-and-repo-hygiene`. Check for other leftovers of the old schema
   (`narrative_weighting`, `jd_analysis_rules`) and decide whether the
   backward-compatibility path in `questvector/core/templates.py` is still needed.
+  **Done 1 Dec 2026 (owner decision):** `narrative_weighting` and
+  `jd_analysis_rules` are in no code path (a `models.py` docstring and docs
+  only). The two legacy forms, a flat `id`/`title` without `metadata` and a plain
+  `.yaml`/`.yml` file name, are **kept**: no bundled template, doc or fixture
+  file uses the flat form, but `tests/`, the desktop placeholder, the template CI
+  job and ADR-0007 use plain `.yaml`, and removing either would break a user's
+  own template. The `templates.py` docstring now describes them accurately, and
+  tests cover the plain `.yml` name, the `.yaml` lookup fallback and a flat
+  `title` next to `metadata.title`. **Left open:** a non-failing warning from
+  `qv template validate` and the desktop validator for each legacy form ("move
+  `title` under `metadata:`", "rename to `.qv-mission.yaml`"); it needs a notes
+  channel on `TemplateValidationResult`. Also found: `Makefile:16` and
+  `tests/test_hooks.py:245` match `*.yaml` only, while CI validates `.yaml` and
+  `.yml`.
 - **README wording on testing.** The banner says the project "has never been
   tested"; the status table says "Implemented, tested, runs today." Both are
   partly true: the code is unit-tested with mocked AI providers, but narrative
@@ -47,6 +61,13 @@ or drift. Known starting points:
   migration for existing vaults (see ADR-0002).
 - **LLM data flow.** Confirm exactly what dossier content is sent to remote
   providers and that the user sees it before it leaves the machine.
+  **Done 1 Dec 2026** ([ADR-0034](decisions/0034-show-and-confirm-what-is-sent.md),
+  PRD R13): what is sent is the system prompt plus the first 20 capability
+  bullets and the posting (Chronology, Impact and Contact.md are never sent).
+  `qv export --narrative` and the window now show that exact text, the provider,
+  model and destination before any remote send, and send nothing without a yes
+  (CLI) or a matching token (window). Ollama counts as remote unless its host is
+  loopback. No `--confirm-send` flag (owner decision).
 - **Keyword normalization in matching.** ✅ Done 22 Nov 2026
   ([ADR-0027](decisions/0027-keyword-normalization.md)). Found 15 Oct: the
   tokenizer turned "CI/CD" in a job description into `ci/cd`, but the DevOps
@@ -121,6 +142,19 @@ or drift. Known starting points:
 - **Spec traceability.** Code cites `MASTER_DEVELOPER_SPEC.pdf` section numbers;
   that file isn't in the repo. Decide whether to add it, or re-point citations
   to `docs/QuestVector_Spec.pdf`.
+  **Done 1 Dec 2026:** the file is not added. The 13 code files that cited it
+  now cite the PRD requirement or ADR that governs them (for example R3, R4,
+  ADR-0006 and ADR-0033 in `matcher.py`), with a short note of what the original
+  spec asked for. CHANGELOG history is unchanged. Not changed, noted for later:
+  "spec Section N" citations in `docs/PRD.md` and this file that name no file
+  (see item 3), "Stage 1 blueprint" (cited in about eight docstrings, also not in
+  the repo), and the hard-coded hex colours in `config.py` and `style.css`
+  (see item 15).
+
+**Item 1 status (1 Dec 2026):** every bullet above is done. What remains is the
+exit condition revised 13 Nov 2026: item 5 is built, so the next step is the
+owner's comparison test on past applications, against pass criteria written
+before the run. The README banner and status table are unchanged until then.
 
 ## 2. GitHub configuration, modeled on risk-trainer
 ✅ Done 18 Oct 2026 ([ADR-0011](decisions/0011-github-security-baseline.md)):
@@ -153,6 +187,11 @@ the same time, since CI doesn't verify them yet.
   files upgraded on next save, atomic saves, and Windows file access coming
   from the folder's permissions. Pages 4 and 12 only say "AES-256-GCM",
   which is still true.
+- **Unqualified citations (found 1 Dec 2026, item 1).** `docs/PRD.md` (around line
+  158) and about ten lines of this file say "spec Section N" without naming a
+  file, so they can't be told apart from the missing `MASTER_DEVELOPER_SPEC.pdf`.
+  When the PDF is regenerated, name `docs/QuestVector_Spec.pdf` in each, and
+  check the section numbers (they were not checked against the PDF).
 
 ## 4. Unit tests: CI and optional-extras failures
 ✅ Done 18 Oct 2026, except desktop interface testing, which moves to
@@ -508,6 +547,12 @@ resume export. Today `Api.export_bundle` takes no narrative and the window's
 (the CLI's `--narrative` does). When it is added, the bridge should re-run the
 output check ([ADR-0032](decisions/0032-summary-guardrails-resume-export-file-check.md))
 on whatever text the page passes in, against the dossier text it would send.
+
+**Found 1 Dec 2026 (item 1):** `questvector/config.py` (`ThemeTokens`) and
+`questvector/desktop/web/style.css` hard-code the hex colours, while
+[ADR-0017](decisions/0017-bearing-quest-design-base.md) says colours come from
+`docs/design/tokens.json` and are never pasted into stylesheets. Decide whether
+to generate both from the tokens or amend the ADR.
 
 ## 16. Browser-only app
 Decided 28 Oct 2026 ([ADR-0016](decisions/0016-browser-app-static-pages.md)):

@@ -233,6 +233,20 @@ def test_load_template_legacy_flat_schema_still_works(tmp_path: Path) -> None:
     assert template.gap_coverage_threshold is None
 
 
+def test_load_template_metadata_title_wins_over_a_flat_title(tmp_path: Path) -> None:
+    """Both legacy and current title present: the current one (metadata.title) is used."""
+    path = _write(
+        tmp_path,
+        "mission_id: both\ntitle: Flat Title\nmetadata:\n  title: Metadata Title\n"
+        "categories:\n  - name: a\n    weight: 1.0\n",
+    )
+
+    template = load_template(path)
+
+    assert template.template_id == "both"
+    assert template.title == "Metadata Title"
+
+
 def test_load_template_metadata_not_a_mapping_raises(tmp_path: Path) -> None:
     path = _write(tmp_path, "categories:\n  - name: a\n    weight: 1.0\nmetadata: not-a-mapping\n")
     with pytest.raises(ValidationError):
@@ -442,3 +456,34 @@ def test_validate_template_file_refuses_a_keyword_matching_ignores(tmp_path: Pat
 
     with pytest.raises(ValidationError, match=r"'it'"):
         validate_template_file(path)
+
+
+def test_a_plain_yml_file_is_a_template_too(tmp_path: Path) -> None:
+    """Legacy extension: a bare ``.yml`` is listed, found by id and loaded."""
+    directory = tmp_path / "templates"
+    directory.mkdir()
+    path = directory / "old-role.yml"
+    path.write_text("id: old-role\ncategories:\n  - name: a\n    weight: 1.0\n", encoding="utf-8")
+
+    assert template_id_from_filename("old-role.yml") == "old-role"
+    assert list_template_files(directory) == [path]
+    assert find_template_file([directory], "old-role") == path
+    assert load_template(path).template_id == "old-role"
+
+
+def test_find_template_file_falls_back_to_a_legacy_yaml_and_prefers_the_current_name(
+    tmp_path: Path,
+) -> None:
+    """Legacy extension: ``<id>.yaml`` is found when it is the only file, and loses to
+    ``<id>.qv-mission.yaml`` when both exist."""
+    legacy_only = tmp_path / "a"
+    both = tmp_path / "b"
+    legacy_only.mkdir()
+    both.mkdir()
+    body = "categories:\n  - name: a\n    weight: 1.0\n"
+    (legacy_only / "role.yaml").write_text(body, encoding="utf-8")
+    (both / "role.yaml").write_text(body, encoding="utf-8")
+    (both / "role.qv-mission.yaml").write_text(body, encoding="utf-8")
+
+    assert find_template_file([legacy_only], "role") == legacy_only / "role.yaml"
+    assert find_template_file([both], "role") == both / "role.qv-mission.yaml"

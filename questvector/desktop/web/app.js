@@ -311,6 +311,29 @@ function renderNarrativeChecks(data) {
     (flag) => `${flag.terms.join(", ")} (${flag.kind.replace("_", " ")}): ${flag.sentence}`));
 }
 
+// Generate Narrative is two steps (ADR-0034). Step 1 asks the bridge for the exact request;
+// a remote one is shown in the confirmation panel and nothing is sent until Send. Step 2 sends
+// the token back, and the bridge rebuilds the request and refuses if it no longer matches.
+// The panel is filled with textContent only.
+let pendingNarrative = null;
+
+function hideSendPreview() {
+  pendingNarrative = null;
+  document.getElementById("send-preview").classList.add("hidden");
+  document.getElementById("send-preview-summary").textContent = "";
+  document.getElementById("send-preview-text").textContent = "";
+  document.getElementById("btn-generate-narrative").disabled = false;
+}
+
+async function sendNarrative(dir, jdText, passphrase, token) {
+  const api = requireApi();
+  setStatus("CONTACTING LLM", "warning");
+  const response = await api.generate_narrative(dir, jdText, passphrase, token);
+  renderJson("vault-output", response);
+  renderNarrativeChecks(response.ok ? response.data : { removed: [], flags: [] });
+  setStatus(response.ok ? "NARRATIVE GENERATED" : "NARRATIVE FAILED", response.ok ? "success" : "critical");
+}
+
 document.getElementById("btn-generate-narrative").addEventListener("click", async () => {
   const api = requireApi();
   const dir = currentWorkspaceDir();
@@ -318,11 +341,43 @@ document.getElementById("btn-generate-narrative").addEventListener("click", asyn
   if (!dir || !passphrase || !lastScan.jdText) {
     return setStatus("RUN A SCAN AND ENTER PASSPHRASE FIRST", "warning");
   }
-  setStatus("CONTACTING LLM (NETWORK CALL)", "warning");
-  const response = await api.generate_narrative(dir, lastScan.jdText, passphrase);
-  renderJson("vault-output", response);
-  renderNarrativeChecks(response.ok ? response.data : { removed: [], flags: [] });
-  setStatus(response.ok ? "NARRATIVE GENERATED" : "NARRATIVE FAILED", response.ok ? "success" : "critical");
+  hideSendPreview();
+  document.getElementById("narrative-local-note").textContent = "";
+  const jdText = lastScan.jdText;
+  const preview = await api.preview_narrative(dir, jdText, passphrase);
+  if (!preview.ok) {
+    renderJson("vault-output", preview);
+    renderNarrativeChecks({ removed: [], flags: [] });
+    return setStatus("NARRATIVE FAILED", "critical");
+  }
+  const request = preview.data;
+  if (!request.remote) {
+    document.getElementById("narrative-local-note").textContent = request.notice;
+    return sendNarrative(dir, jdText, passphrase, "");
+  }
+  pendingNarrative = { dir, jdText, token: request.token };
+  document.getElementById("send-preview-summary").textContent =
+    `To: ${request.display_name} (${request.provider}), model ${request.model}, at ${request.destination}. ` +
+    "The API key is never part of this text.";
+  document.getElementById("send-preview-text").textContent =
+    `--- System prompt ---\n${request.system_prompt}\n\n` +
+    `--- User prompt (dossier excerpts and job description) ---\n${request.user_prompt}`;
+  document.getElementById("send-preview").classList.remove("hidden");
+  document.getElementById("btn-generate-narrative").disabled = true;
+  setStatus("CONFIRM BEFORE SENDING", "warning");
+});
+
+document.getElementById("btn-send-narrative").addEventListener("click", async () => {
+  if (!pendingNarrative) return;
+  const { dir, jdText, token } = pendingNarrative;
+  const passphrase = document.getElementById("vault-passphrase").value;
+  hideSendPreview();
+  await sendNarrative(dir, jdText, passphrase, token);
+});
+
+document.getElementById("btn-cancel-narrative").addEventListener("click", () => {
+  hideSendPreview();
+  setStatus("NOT SENT", "warning");
 });
 
 // --- Bridge readiness ------------------------------------------------------
