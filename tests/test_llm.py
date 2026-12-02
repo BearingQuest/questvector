@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+from confirm_send import destination_hostname
 
 from questvector.core.llm import (
     ANTHROPIC_THINKING_OFF_MODELS,
@@ -828,9 +829,20 @@ def test_is_remote_decides_what_leaves_the_machine(
     assert is_remote(provider, host) is expected
 
 
+_GENERATOR_CLASSES = {
+    "anthropic": "AnthropicNarrativeGenerator",
+    "openai": "OpenAINarrativeGenerator",
+    "gemini": "GeminiNarrativeGenerator",
+}
+
+
 def _prepare(
-    provider: str = "ollama", **overrides: object
+    provider: str = "ollama", *, real: bool = False, **overrides: object
 ) -> tuple[NarrativeRequest, NarrativeGenerator]:
+    """Build a request; a cloud provider's generator is a mock unless ``real`` (needs its SDK)."""
+    if provider in _GENERATOR_CLASSES and not real:
+        with patch(f"questvector.core.llm.{_GENERATOR_CLASSES[provider]}"):
+            return _prepare(provider, real=True, **overrides)
     args: dict[str, object] = {
         "api_key": _KEY if provider != "ollama" else None,
         "model": None,
@@ -865,7 +877,7 @@ def test_request_names_provider_model_and_destination_never_the_key() -> None:
 
     assert "Anthropic (Claude)" in text
     assert "claude-test" in text
-    assert "api.anthropic.com" in text
+    assert destination_hostname(text) == "api.anthropic.com"
     assert request.remote is True
     everything = text + json.dumps(request.to_dict()) + repr(request)
     assert _KEY not in everything
@@ -964,7 +976,7 @@ def test_previewed_text_is_the_text_anthropic_sends() -> None:
         client.messages.create.return_value = SimpleNamespace(
             content=[TextBlock(type="text", text="Summary.")], stop_reason="end_turn"
         )
-        request, generator = _prepare("anthropic")
+        request, generator = _prepare("anthropic", real=True)
         send_narrative(generator, request)
 
     kwargs = client.messages.create.call_args.kwargs
@@ -981,7 +993,7 @@ def test_previewed_text_is_the_text_openai_sends() -> None:
         client.chat.completions.create.return_value = SimpleNamespace(
             choices=[SimpleNamespace(message=SimpleNamespace(content="Summary."))]
         )
-        request, generator = _prepare("openai")
+        request, generator = _prepare("openai", real=True)
         send_narrative(generator, request)
 
     messages = client.chat.completions.create.call_args.kwargs["messages"]
@@ -998,7 +1010,7 @@ def test_previewed_text_is_the_text_gemini_sends() -> None:
     with patch("google.genai.Client") as mock_client_cls:
         client = mock_client_cls.return_value
         client.models.generate_content.return_value = SimpleNamespace(text="Summary.")
-        request, generator = _prepare("gemini")
+        request, generator = _prepare("gemini", real=True)
         send_narrative(generator, request)
 
     kwargs = client.models.generate_content.call_args.kwargs

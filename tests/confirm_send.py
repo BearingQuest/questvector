@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import sys
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -28,6 +29,22 @@ def answer_confirmation(
     """
     monkeypatch.setattr(cli, "_stdin_is_tty", lambda: tty)
     monkeypatch.setattr(sys, "stdin", io.StringIO(answer))
+
+
+def destination_hostname(preview: str) -> str | None:
+    """Parse the ``Destination:`` line of a preview and return its host name, compared exactly.
+
+    Args:
+        preview: The preview text (``NarrativeRequest.preview_text()`` or the CLI's stderr).
+
+    Returns:
+        The host name, or ``None`` if there is no destination line.
+    """
+    for line in preview.splitlines():
+        if line.startswith("Destination: "):
+            destination = line.removeprefix("Destination: ").strip()
+            return urlsplit(destination if "//" in destination else f"//{destination}").hostname
+    return None
 
 
 def generate_confirmed(api: Api, workspace_dir: object, jd_text: str, passphrase: str) -> Any:

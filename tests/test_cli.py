@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
-from confirm_send import answer_confirmation
+from confirm_send import answer_confirmation, destination_hostname
 from export_text import docx_text, pdf_text
 
 from questvector import __version__, cli
@@ -1085,7 +1085,7 @@ def test_remote_narrative_confirmed_sends_the_previewed_text(
     assert prompt in err
     assert system in err
     assert "Anthropic (Claude) (claude-sonnet-5-5)? [y/N]" in err
-    assert "api.anthropic.com" in err
+    assert destination_hostname(err) == "api.anthropic.com"
     assert "sk-fake-key" not in err
     assert (workspace_dir / "bundles" / "out.pdf").exists()
 
@@ -1137,7 +1137,7 @@ def test_ollama_on_another_host_is_remote_and_asks_first(
     err = capsys.readouterr().err
     assert exit_code == 1
     mock_urlopen.assert_not_called()
-    assert "http://192.0.2.1:11434" in err
+    assert destination_hostname(err) == "192.0.2.1"
     assert "Send this to Ollama (remote host) (m)? [y/N]" in err
     assert "Ollama (local" not in err
 
