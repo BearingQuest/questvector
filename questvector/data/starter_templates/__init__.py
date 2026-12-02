@@ -1,1 +1,1 @@
-"""The 7 starter mission templates bundled per MASTER_DEVELOPER_SPEC.pdf Section 4."""
+"""The 7 starter mission templates bundled with the package (R1, ADR-0009)."""

@@ -1,5 +1,5 @@
 /* QuestVector Tactical Ops Flight Deck theme.
-   Palette per MASTER_DEVELOPER_SPEC.pdf Section 1 (Brand Bible). */
+   Palette: ADR-0017. */
 :root {
   --obsidian-void: #0b0f19;
   --cockpit-slate: #0d1322;
@@ -149,6 +149,8 @@ button:hover { background: rgba(0, 242, 254, 0.12); }
 .hud-list.critical li { color: var(--lock-on-red); }
 
 .text-warning { color: var(--afterburner-amber); }
+.send-preview .hud-output { max-height: 24rem; overflow: auto; }
+.send-preview { border: 1px solid var(--afterburner-amber); padding: 0.75rem; margin: 0.75rem 0; }
 .text-critical { color: var(--lock-on-red); }
 
 .gauge-wrap { position: relative; width: 220px; margin: 16px auto; text-align: center; }

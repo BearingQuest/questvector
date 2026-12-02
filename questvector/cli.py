@@ -1,6 +1,6 @@
 """``qv`` command-line interface.
 
-Spec reference: MASTER_DEVELOPER_SPEC.pdf Section 3 defines the CLI surface.
+Governing requirements: R1, R3, R6, R8, R9, R10 and R12 (docs/PRD.md) define the CLI surface.
 Built with :mod:`argparse` (Standard Library) rather than a third-party CLI
 framework, per this project's "stdlib before third-party" standard.
 
@@ -15,9 +15,10 @@ Commands
                [--target JD_FILE --template TEMPLATE_ID] [--narrative]
                [--style {report,resume}] [--cutoff-years [N]] [--json]
         Compile the dossier (optionally with a match summary and an
-        LLM-generated narrative) into a PDF or DOCX bundle. A generated
-        narrative is checked first: extras are stripped and doubtful
-        sentences are listed (never blocked).
+        LLM-generated narrative) into a PDF or DOCX bundle. A narrative sent to
+        a remote provider is shown first and needs a yes (R13). A generated
+        narrative is checked: extras are stripped and doubtful sentences are
+        listed (never blocked).
     qv check-export FILE.docx [--dir PATH] [--cutoff-years [N]] [--json]
         Check a resume-style DOCX: tables, text boxes, tabs, headers and footers,
         contact fields and links, role header lines, years before the cutoff,
@@ -29,9 +30,9 @@ Commands
     qv vault set-key --provider {anthropic,openai,gemini,ollama} [--dir PATH]
                      [--model NAME] [--host URL]
         Store an LLM provider selection (and, for cloud providers, an API
-        key) in the workspace's encrypted vault. This command is an
-        addition beyond the original spec's CLI table, necessary to make
-        narrative generation (Stage 1 blueprint decision) usable at all
+        key) in the workspace's encrypted vault (R12, R16, ADR-0002). The
+        original spec's CLI table did not have this command; it is needed to
+        make narrative generation (Stage 1 blueprint decision) usable at all
         without a plaintext key on disk.
     qv --version
         Print the installed QuestVector version (from
@@ -59,9 +60,10 @@ from questvector.core.exporter import export_bundle, export_resume, resolve_bund
 from questvector.core.guardrails import NarrativeCheck, check_narrative
 from questvector.core.llm import (
     PROVIDERS,
-    build_narrative_prompt,
-    create_narrative_generator,
+    NarrativeRequest,
     dossier_context_for_prompt,
+    prepare_narrative,
+    send_narrative,
 )
 from questvector.core.markdown_parser import ROLE_HEADING_EXAMPLE, parse_dossier
 from questvector.core.models import MissionTemplate
@@ -114,7 +116,7 @@ def _template_search_dirs(workspace_dir: Path) -> list[Path]:
         workspace_dir: The workspace directory.
 
     Returns:
-        ``templates/starter`` (built-in, spec Section 4), then
+        ``templates/starter`` (built-in, R1 and ADR-0009), then
         ``templates/community`` (contributions per ``CONTRIBUTING_TEMPLATES.md``),
         then ``templates/`` itself as a final fallback.
     """
@@ -234,6 +236,41 @@ def _cmd_sync_ast(args: argparse.Namespace) -> int:
     return 0
 
 
+def _stdin_is_tty() -> bool:
+    """Return whether stdin is a terminal. The one place the CLI asks; tests replace it."""
+    return sys.stdin.isatty()
+
+
+def _confirm_send(request: NarrativeRequest) -> None:
+    """Show what a remote narrative request sends and ask before it goes (PRD R13).
+
+    The preview and the question go to stderr, so ``--json`` output stays JSON.
+    A request that stays on this machine (Ollama on a loopback host) is not asked
+    about; one line says so.
+
+    Args:
+        request: The request that ``send_narrative`` will send.
+
+    Raises:
+        LLMError: If stdin is not a terminal, or the answer is anything but
+            ``y`` or ``yes``. Nothing was sent.
+    """
+    if not request.remote:
+        print(f"[QV] {request.local_notice()}", file=sys.stderr)
+        return
+    if not _stdin_is_tty():
+        raise LLMError(
+            "Nothing was sent: this would go to a remote provider and needs your confirmation, "
+            "which needs a terminal. Run it in a terminal and answer the question."
+        )
+    print("[QV] This is exactly what will be sent. Nothing has been sent yet.", file=sys.stderr)
+    print(request.preview_text(), file=sys.stderr)
+    sys.stderr.write(f"\nSend this to {request.display_name} ({request.model})? [y/N] ")
+    sys.stderr.flush()
+    if sys.stdin.readline().strip().lower() not in ("y", "yes"):
+        raise LLMError("Nothing was sent: you did not confirm. No file was written.")
+
+
 def _cmd_export(args: argparse.Namespace) -> int:
     """Handle ``qv export``.
 
@@ -277,18 +314,19 @@ def _cmd_export(args: argparse.Namespace) -> int:
             raise LLMError(
                 "No LLM provider configured yet -- run 'qv vault set-key --provider <name>' first"
             )
-        generator = create_narrative_generator(
+        dossier_context = dossier_context_for_prompt(dossier)
+        request, generator = prepare_narrative(
             vault_data.llm_provider,
             api_key=vault_data.api_key_for(vault_data.llm_provider),
             model=vault_data.llm_model,
             host=vault_data.llm_host,
             timeout=vault_data.llm_timeout,
+            dossier_context=dossier_context,
+            job_description=job_description.raw_text,
+            tone_style=template.tone_style,
         )
-        dossier_context = dossier_context_for_prompt(dossier)
-        prompt = build_narrative_prompt(
-            dossier_context, job_description.raw_text, tone_style=template.tone_style
-        )
-        narrative_check = check_narrative(generator.generate(prompt), dossier_context)
+        _confirm_send(request)
+        narrative_check = check_narrative(send_narrative(generator, request), dossier_context)
         narrative = narrative_check.text
 
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -508,7 +546,8 @@ def _build_parser() -> argparse.ArgumentParser:
     export.add_argument(
         "--narrative",
         action="store_true",
-        help="Generate an LLM narrative summary (requires vault + --target/--template)",
+        help="Generate an LLM narrative summary (requires vault + --target/--template). A remote "
+        "provider shows exactly what will be sent and asks [y/N] first (needs a terminal)",
     )
     export.set_defaults(func=_cmd_export)
 

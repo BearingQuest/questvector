@@ -1,10 +1,10 @@
 """Micro-Diff Matching Engine — computes the "G-Force" match score.
 
-Spec reference: MASTER_DEVELOPER_SPEC.pdf Section 2/3 names this component
-("Micro-Diff Matching Engine") and its CLI surface (``qv sync-ast``) and
-shows a sample output of 92.4%, but never defines the scoring formula. Per
-the Stage 1 blueprint, this implementation documents its own algorithm
-rather than guessing at an undisclosed one:
+Governing records: R3 and R4 (docs/PRD.md), ADR-0006 and ADR-0033. The original
+design spec named this component ("Micro-Diff Matching Engine") and its CLI
+surface (``qv sync-ast``) and showed a sample output of 92.4%, but never
+defined the scoring formula. ADR-0006 therefore defines its own algorithm
+rather than guessing at an undisclosed one (ADR-0033 revised the score):
 
 Algorithm
     1. The job description and the dossier are both reduced to normalized
@@ -39,9 +39,8 @@ Algorithm
     6. If the template declares ``jd_analysis.red_flag_phrases`` (schema
        from this project's ``CONTRIBUTING_TEMPLATES.md``), each phrase found
        verbatim (case-insensitive) in the job description's raw text is
-       also added to ``red_flags`` — independent of dossier coverage,
-       matching spec Section 1's brand table entry for Lock-On Red: "Red
-       flags in JD."
+       also added to ``red_flags`` — independent of dossier coverage
+       (shown as Lock-On Red in the HUD, ADR-0017).
     7. If the template declares ``jd_analysis.gap_coverage_threshold``, any
        category whose coverage falls below it is reported in
        ``weak_categories``, separately from per-keyword ``gaps``, since a

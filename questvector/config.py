@@ -1,8 +1,8 @@
 """Static configuration: theme tokens, filenames, and tunables.
 
-Centralizing these values keeps the "Tactical Ops Flight Deck" brand spec
-(see MASTER_DEVELOPER_SPEC.pdf, Section 1) out of business logic and out of
-the UI layer's hardcoded strings, so either can change independently.
+Centralizing these values keeps the "Tactical Ops Flight Deck" brand (ADR-0017)
+out of business logic and out of the UI layer's hardcoded strings, so either
+can change independently.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from pathlib import Path
 
 @dataclass(frozen=True, slots=True)
 class ThemeTokens:
-    """Color palette from the QuestVector Brand Bible (spec Section 1).
+    """Color palette of the "Tactical Ops Flight Deck" brand (ADR-0017).
 
     Attributes:
         background: Canvas background color ("Obsidian Void").

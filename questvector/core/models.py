@@ -18,9 +18,9 @@ from typing import Any
 # UP042: not a StrEnum on purpose. str() of a member stays "AlertLevel.SUCCESS";
 # a StrEnum would return the value instead, a behaviour change.
 class AlertLevel(str, Enum):  # noqa: UP042
-    """Severity levels mapped to the Brand Bible's HUD alert colors.
+    """Severity levels mapped to the HUD alert colors (ADR-0017).
 
-    Values match spec Section 1: ``SUCCESS`` -> Tactical Green,
+    ``SUCCESS`` -> Tactical Green,
     ``WARNING`` -> Afterburner Amber, ``CRITICAL`` -> Lock-On Red.
     ``LOW_RELEVANCE`` (ADR-0033) means the posting asks too little of the
     template to judge; it is shown muted, not as a warning color.
@@ -172,10 +172,10 @@ class TemplateCategory:
 
 @dataclass(frozen=True, slots=True)
 class MissionTemplate:
-    """A community/starter mission template (spec Section 4).
+    """A community/starter mission template (R6, R7; ADR-0003).
 
-    Schema reconciled between MASTER_DEVELOPER_SPEC.pdf Section 4 (which
-    names the templates but not their format) and the community
+    Schema reconciled between the original design spec (which named the
+    starter templates but not their format) and the community
     ``CONTRIBUTING_TEMPLATES.md`` schema (``mission_id``/``metadata``/
     ``jd_analysis``/``output_formatting``) already published on the
     project's GitHub repo — see :mod:`questvector.core.templates` for the
@@ -300,7 +300,7 @@ class NegationWarning:
 
 @dataclass(frozen=True, slots=True)
 class MatchResult:
-    """Result of running the Micro-Diff Matching Engine (spec Section 2/3).
+    """Result of running the Micro-Diff Matching Engine (R3, ADR-0033).
 
     Attributes:
         g_force_score: Coverage: the weighted match percentage over the

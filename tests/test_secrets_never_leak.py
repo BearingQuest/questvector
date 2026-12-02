@@ -19,6 +19,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from confirm_send import answer_confirmation, generate_confirmed
 from export_text import docx_text, pdf_text
 
 from questvector import cli
@@ -123,6 +124,7 @@ def test_set_key_output_logs_and_vault_file_hold_no_secrets(
 
 
 @pytest.mark.parametrize("fmt", ["pdf", "docx"])
+@pytest.mark.usefixtures("confirm_yes")
 def test_export_with_narrative_leaks_nothing(
     workspace_with_jd: tuple[Path, Path],
     monkeypatch: pytest.MonkeyPatch,
@@ -323,6 +325,7 @@ def _sdk_error_mentioning_key(provider: str) -> Exception:
         ),
     ],
 )
+@pytest.mark.usefixtures("confirm_yes")
 def test_sdk_error_that_echoes_the_key_is_redacted(
     workspace_with_jd: tuple[Path, Path],
     monkeypatch: pytest.MonkeyPatch,
@@ -362,9 +365,7 @@ def test_sdk_error_that_echoes_the_key_is_redacted(
                 "--narrative",
             ],
         )
-        api_response = Api().generate_narrative(
-            str(workspace_dir), "AWS Terraform", PASSPHRASE_MARKER
-        )
+        api_response = generate_confirmed(Api(), workspace_dir, "AWS Terraform", PASSPHRASE_MARKER)
 
     assert "LLM API call failed" in output
     assert "[redacted]" in output
@@ -399,3 +400,43 @@ def test_vault_data_repr_and_vault_errors_hold_no_secrets(tmp_path: Path) -> Non
     for error in errors:
         _assert_clean(str(error), f"str({type(error).__name__})")
         _assert_clean(repr(error), f"repr({type(error).__name__})")
+
+
+def test_the_send_preview_never_shows_the_key_or_passphrase(
+    workspace_with_jd: tuple[Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """R13, R16: the preview before a send (CLI and window) shows neither key nor passphrase."""
+    workspace_dir, jd_path = workspace_with_jd
+    assert _set_key(workspace_dir, monkeypatch) == 0
+    capsys.readouterr()
+    monkeypatch.setattr(cli.getpass, "getpass", lambda *_a, **_k: PASSPHRASE_MARKER)
+    answer_confirmation(monkeypatch, "n\n")  # shown, then declined: nothing is sent
+
+    with patch("questvector.core.llm.AnthropicNarrativeGenerator") as generator_cls:
+        exit_code = cli.main(
+            [
+                "export",
+                "--dir",
+                str(workspace_dir),
+                "--bundle",
+                "resume",
+                "--format",
+                "pdf",
+                "--target",
+                str(jd_path),
+                "--template",
+                "devops-senior-mgr",
+                "--narrative",
+            ]
+        )
+        preview = Api().preview_narrative(str(workspace_dir), "AWS Terraform", PASSPHRASE_MARKER)
+
+    assert exit_code == 1
+    generator_cls.return_value.generate.assert_not_called()
+    output = _assert_flow_clean(capsys, caplog)
+    assert "AWS Terraform" in output  # positive control: the preview really was printed
+    assert preview["ok"] is True
+    _assert_clean(json.dumps(preview), "the desktop preview")

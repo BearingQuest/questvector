@@ -1,11 +1,12 @@
 """Encrypted local vault for secrets and session cache.
 
-Spec reference: MASTER_DEVELOPER_SPEC.pdf Section 2 specifies an "IndexedDB
-(Local Vault)" using "Dexie.js / AES-GCM" to cache directory handles, store
+Governing records: R16 and R17 (docs/PRD.md), ADR-0002 and ADR-0015 (R24 is the
+browser vault). The original design spec specified an "IndexedDB (Local
+Vault)" using "Dexie.js / AES-GCM" to cache directory handles, store
 "Encrypted LLM keys," and cache the template registry. IndexedDB is a
-browser-only API with no Python equivalent, so this module reimplements the
-same *guarantee* — AES-256-GCM authenticated encryption at rest, keyed by a
-user passphrase — as a single local JSON file instead.
+browser-only API with no Python equivalent, so ADR-0002 reimplements the same
+*guarantee* — AES-256-GCM authenticated encryption at rest, keyed by a user
+passphrase — as a single local JSON file instead.
 
 Per the Stage 1 blueprint decision to include real LLM integration (see
 :mod:`questvector.core.llm`), this vault is where the user's LLM provider
@@ -83,8 +84,9 @@ class VaultData:
             ``"ollama"`` provider to point at a non-default local server.
         llm_timeout: Optional response timeout in seconds, used only by
             the local ``"ollama"`` provider. ``None`` means the default.
-        session_cache: Arbitrary small key/value cache (e.g. the "template
-            registry cache" from the spec) — not intended for large data.
+        session_cache: Arbitrary small key/value cache (the original
+            spec's "template registry cache" was never built) — not intended
+            for large data.
     """
 
     llm_provider: str | None = None

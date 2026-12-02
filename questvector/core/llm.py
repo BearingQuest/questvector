@@ -19,9 +19,10 @@ own cloud key" and "stay fully local":
   :data:`PROVIDERS` and the setup link below). Remote.
 * ``gemini`` -- Google's Gemini models, via the ``google-genai`` SDK. Remote.
 * ``ollama`` -- a locally-installed and locally-running Ollama server
-  (see https://ollama.com). No API key, no network call ever leaves the
-  machine; this is the only one of the four that doesn't reintroduce a
-  network dependency.
+  (see https://ollama.com). No API key. With the default host, or any other
+  loopback address, no network call leaves the machine; this is the only one
+  of the four that doesn't reintroduce a network dependency. An Ollama host
+  that is *not* a loopback address counts as remote (see :func:`is_remote`).
 
 Every provider's narrative generation is off by default and only runs when
 the user explicitly opts in: a cloud provider requires a key stored via
@@ -30,6 +31,11 @@ explicit user action to trigger (the desktop UI exposes this as a
 "Generate Narrative" button rather than anything automatic). Callers
 integrating this module should preserve that same explicitness rather than
 calling it implicitly or on a background timer.
+
+Before anything is sent to a remote provider the user sees, and confirms, the
+exact request (PRD R13, ADR-0034): :func:`prepare_narrative` builds one
+:class:`NarrativeRequest`, the callers show it, and :func:`send_narrative`
+sends that same object's text.
 
 Each concrete generator is defined behind the small :class:`NarrativeGenerator`
 protocol so the matching/export pipeline never depends on a concrete SDK --
@@ -65,6 +71,8 @@ this module:
 
 from __future__ import annotations
 
+import hashlib
+import ipaddress
 import json
 import urllib.error
 import urllib.parse
@@ -114,6 +122,11 @@ _NARRATIVE_SYSTEM_PROMPT = (
 NARRATIVE_CAPABILITIES_SENT = 20
 
 
+def _system_or_default(system_prompt: str | None) -> str:
+    """Return ``system_prompt``, or the built-in narrative system prompt when it is ``None``."""
+    return _NARRATIVE_SYSTEM_PROMPT if system_prompt is None else system_prompt
+
+
 def dossier_context_for_prompt(dossier: Dossier) -> str:
     """Return the dossier text that is sent to the model for a narrative.
 
@@ -137,8 +150,10 @@ class ProviderSpec:
         display_name: Human-readable label for UI/CLI output. Spells out
             the OpenAI/ChatGPT relationship explicitly since that's a
             common point of confusion (see module docstring).
-        is_local: ``True`` only for the Ollama provider -- the only one
-            that never makes a network call off the local machine.
+        is_local: ``True`` only for the Ollama provider, which stays on this
+            machine only while its host is a loopback address; see
+            :func:`is_remote`, the one place that decides what counts as
+            remote.
         requires_api_key: Whether :func:`create_narrative_generator` needs
             a non-empty ``api_key`` for this provider.
         default_model: Model id used when the caller doesn't override one.
@@ -157,6 +172,9 @@ class ProviderSpec:
             by :func:`create_narrative_generator` -- a provider that
             doesn't need one of these (e.g. Ollama ignores ``api_key``)
             simply ignores that argument.
+        endpoint: The API host the provider's SDK connects to by default,
+            shown to the user before a send (R13). ``None`` for Ollama,
+            whose destination is the configured host.
     """
 
     provider_id: str
@@ -168,6 +186,7 @@ class ProviderSpec:
     setup_note: str
     install_extra: str | None
     factory: Callable[..., NarrativeGenerator]
+    endpoint: str | None = None
 
 
 def _make_anthropic(
@@ -212,6 +231,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
         ),
         install_extra="questvector[llm-anthropic]",
         factory=_make_anthropic,
+        endpoint="api.anthropic.com",
     ),
     "openai": ProviderSpec(
         provider_id="openai",
@@ -227,6 +247,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
         ),
         install_extra="questvector[llm-openai]",
         factory=_make_openai,
+        endpoint="api.openai.com",
     ),
     "gemini": ProviderSpec(
         provider_id="gemini",
@@ -238,6 +259,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
         setup_note="Create a free API key in Google AI Studio.",
         install_extra="questvector[llm-gemini]",
         factory=_make_gemini,
+        endpoint="generativelanguage.googleapis.com",
     ),
     "ollama": ProviderSpec(
         provider_id="ollama",
@@ -301,11 +323,14 @@ def _model_not_found_error(provider_id: str, model: str, detail: str, api_key: s
 class NarrativeGenerator(Protocol):
     """Interface for anything that can turn a prompt into narrative text."""
 
-    def generate(self, prompt: str) -> str:
+    def generate(self, prompt: str, *, system_prompt: str | None = None) -> str:
         """Generate narrative text for the given prompt.
 
         Args:
             prompt: The fully-assembled prompt (dossier context + JD).
+            system_prompt: The system prompt to send. ``None`` means the built-in
+                narrative system prompt; :func:`send_narrative` always passes the
+                request's own.
 
         Returns:
             The generated narrative text.
@@ -358,11 +383,13 @@ class AnthropicNarrativeGenerator:
         self._model = model
         self._max_tokens = max_tokens
 
-    def generate(self, prompt: str) -> str:
+    def generate(self, prompt: str, *, system_prompt: str | None = None) -> str:
         """Generate narrative text via the Anthropic Messages API.
 
         Args:
             prompt: The fully-assembled prompt (dossier context + JD).
+            system_prompt: The system prompt to send; ``None`` means the
+                built-in narrative system prompt.
 
         Returns:
             The generated narrative text, stripped of leading/trailing
@@ -377,11 +404,12 @@ class AnthropicNarrativeGenerator:
         import anthropic
         from anthropic.types import TextBlock
 
+        system = _system_or_default(system_prompt)
         try:
             response = self._client.messages.create(
                 model=self._model,
                 max_tokens=self._max_tokens,
-                system=_NARRATIVE_SYSTEM_PROMPT,
+                system=system,
                 messages=[{"role": "user", "content": prompt}],
                 thinking=(
                     {"type": "between_tools"}
@@ -456,11 +484,13 @@ class OpenAINarrativeGenerator:
         self._model = model
         self._max_tokens = max_tokens
 
-    def generate(self, prompt: str) -> str:
+    def generate(self, prompt: str, *, system_prompt: str | None = None) -> str:
         """Generate narrative text via the OpenAI Chat Completions API.
 
         Args:
             prompt: The fully-assembled prompt (dossier context + JD).
+            system_prompt: The system prompt to send; ``None`` means the
+                built-in narrative system prompt.
 
         Returns:
             The generated narrative text, stripped of leading/trailing
@@ -472,12 +502,13 @@ class OpenAINarrativeGenerator:
         """
         import openai
 
+        system = _system_or_default(system_prompt)
         try:
             response = self._client.chat.completions.create(
                 model=self._model,
                 max_tokens=self._max_tokens,
                 messages=[
-                    {"role": "system", "content": _NARRATIVE_SYSTEM_PROMPT},
+                    {"role": "system", "content": system},
                     {"role": "user", "content": prompt},
                 ],
             )
@@ -533,11 +564,13 @@ class GeminiNarrativeGenerator:
         self._model = model
         self._max_tokens = max_tokens
 
-    def generate(self, prompt: str) -> str:
+    def generate(self, prompt: str, *, system_prompt: str | None = None) -> str:
         """Generate narrative text via the Gemini API.
 
         Args:
             prompt: The fully-assembled prompt (dossier context + JD).
+            system_prompt: The system prompt to send; ``None`` means the
+                built-in narrative system prompt.
 
         Returns:
             The generated narrative text, stripped of leading/trailing
@@ -550,12 +583,13 @@ class GeminiNarrativeGenerator:
         from google.genai import errors as genai_errors
         from google.genai import types as genai_types
 
+        system = _system_or_default(system_prompt)
         try:
             response = self._client.models.generate_content(
                 model=self._model,
                 contents=prompt,
                 config=genai_types.GenerateContentConfig(
-                    system_instruction=_NARRATIVE_SYSTEM_PROMPT,
+                    system_instruction=system,
                     max_output_tokens=self._max_tokens,
                 ),
             )
@@ -644,11 +678,13 @@ class OllamaNarrativeGenerator:
         self._max_tokens = max_tokens
         self._timeout = timeout
 
-    def generate(self, prompt: str) -> str:
+    def generate(self, prompt: str, *, system_prompt: str | None = None) -> str:
         """Generate narrative text via the local Ollama HTTP API.
 
         Args:
             prompt: The fully-assembled prompt (dossier context + JD).
+            system_prompt: The system prompt to send; ``None`` means the
+                built-in narrative system prompt.
 
         Returns:
             The generated narrative text, stripped of leading/trailing
@@ -659,10 +695,11 @@ class OllamaNarrativeGenerator:
                 have the model, rejects the request, doesn't answer within
                 the timeout, or returns an empty or unparseable response.
         """
+        system = _system_or_default(system_prompt)
         payload = json.dumps(
             {
                 "model": self._model,
-                "prompt": f"{_NARRATIVE_SYSTEM_PROMPT}\n\n{prompt}",
+                "prompt": f"{system}\n\n{prompt}",
                 "stream": False,
                 "think": False,
                 "options": {"num_predict": self._max_tokens},
@@ -842,7 +879,7 @@ def build_narrative_prompt(
     Returns:
         A single string ready to pass to :meth:`NarrativeGenerator.generate`.
     """
-    tone_instruction = f"Write in a {tone_style} tone. " if tone_style else ""
+    tone_instruction = f"Tone: {tone_style}. " if tone_style else ""
     return (
         "Dossier excerpts:\n"
         f"{dossier_context.strip()}\n\n"
@@ -852,3 +889,216 @@ def build_narrative_prompt(
         "this job, using only facts present in the dossier excerpts above. Reply with the "
         "summary paragraph only."
     )
+
+
+def _is_loopback_host(host: str | None) -> bool:
+    """Return whether an Ollama host URL points at this machine.
+
+    Only the literal host name counts: ``localhost`` (any case, optional
+    trailing dot) or an IP address in 127.0.0.0/8 or ``::1``. No DNS lookup is
+    made (that would be a new network call), so a name that merely resolves to
+    a loopback address, or that only starts with "localhost" (for example
+    ``localhost.example.com``), is not loopback.
+
+    Args:
+        host: The configured host URL, or ``None`` for the default.
+
+    Returns:
+        ``True`` for a loopback host; ``False`` for anything else, including a
+        value that can't be parsed.
+    """
+    try:
+        hostname = urllib.parse.urlsplit(host or DEFAULT_OLLAMA_HOST).hostname
+    except ValueError:
+        return False
+    if not hostname:
+        return False
+    name = hostname.rstrip(".").lower()
+    if name == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(name).is_loopback
+    except ValueError:
+        return False
+
+
+def is_remote(provider_id: str, host: str | None = None) -> bool:
+    """Decide whether sending to a provider leaves this machine (PRD R13).
+
+    The one place that decides this; the CLI and the desktop bridge both call it.
+
+    Args:
+        provider_id: A key of :data:`PROVIDERS`.
+        host: The configured server host, used only by a provider whose
+            :attr:`ProviderSpec.is_local` is ``True``.
+
+    Returns:
+        ``True`` for Anthropic, OpenAI and Gemini always, and for Ollama unless
+        its host is a loopback address. An unknown provider counts as remote.
+    """
+    spec = PROVIDERS.get(provider_id)
+    if spec is None or not spec.is_local:
+        return True
+    return not _is_loopback_host(host)
+
+
+@dataclass(frozen=True, slots=True)
+class NarrativeRequest:
+    """Everything a narrative request sends, in one object (PRD R13, ADR-0034).
+
+    The text the user is shown and the text that is sent both come from this
+    object, so they cannot differ. It never holds the API key.
+
+    Attributes:
+        provider_id: Key of :data:`PROVIDERS`.
+        display_name: The provider's human-readable name.
+        model: The model id that will be used.
+        destination: Where the request goes: the provider's default API host, or
+            the configured Ollama host.
+        remote: Whether sending leaves this machine (:func:`is_remote`).
+        system_prompt: The system prompt.
+        user_prompt: The user prompt (dossier excerpts and job description).
+    """
+
+    provider_id: str
+    display_name: str
+    model: str
+    destination: str
+    remote: bool
+    system_prompt: str
+    user_prompt: str
+
+    def token(self) -> str:
+        """Return a hash of the exact request content, for the desktop's two steps.
+
+        Returns:
+            A SHA-256 hex digest of the provider, model, destination and both
+            prompts. It is a content hash, not a secret or a signature.
+        """
+        content = json.dumps(
+            [
+                self.provider_id,
+                self.model,
+                self.destination,
+                self.system_prompt,
+                self.user_prompt,
+            ],
+            ensure_ascii=False,
+        )
+        return hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+    def preview_text(self) -> str:
+        """Return the text shown to the user before a send.
+
+        Returns:
+            The provider, model and destination, then the system prompt and the
+            user prompt exactly as they are sent.
+        """
+        return (
+            f"Provider: {self.display_name} ({self.provider_id})\n"
+            f"Model: {self.model}\n"
+            f"Destination: {self.destination}\n\n"
+            f"--- System prompt ---\n{self.system_prompt}\n\n"
+            f"--- User prompt (dossier excerpts and job description) ---\n{self.user_prompt}"
+        )
+
+    def local_notice(self) -> str | None:
+        """Return the one-line note for a request that stays on this machine.
+
+        Returns:
+            The sentence, or ``None`` for a remote request.
+        """
+        if self.remote:
+            return None
+        return f"{self.display_name} at {self.destination} is on this machine: nothing leaves it."
+
+    def to_dict(self) -> dict[str, object]:
+        """Return the request as plain data for the desktop bridge.
+
+        Returns:
+            The fields the window shows, plus the confirmation token.
+        """
+        return {
+            "provider": self.provider_id,
+            "display_name": self.display_name,
+            "model": self.model,
+            "destination": self.destination,
+            "remote": self.remote,
+            "system_prompt": self.system_prompt,
+            "user_prompt": self.user_prompt,
+            "notice": self.local_notice(),
+            "token": self.token(),
+        }
+
+
+def prepare_narrative(
+    provider: str,
+    *,
+    api_key: str | None,
+    model: str | None,
+    host: str | None,
+    timeout: float | None,
+    dossier_context: str,
+    job_description: str,
+    tone_style: str | None = None,
+) -> tuple[NarrativeRequest, NarrativeGenerator]:
+    """Build the request to show and the generator that will send it.
+
+    Nothing is sent. The generator is created first, so a missing key or SDK
+    fails before the user is asked to confirm a send that couldn't happen.
+
+    Args:
+        provider: A key of :data:`PROVIDERS`.
+        api_key: The provider's API key; used only to build the generator.
+        model: Model override; the provider's default when ``None``.
+        host: Server override (Ollama).
+        timeout: Response timeout in seconds (Ollama).
+        dossier_context: The dossier text to send (:func:`dossier_context_for_prompt`).
+        job_description: The posting's raw text.
+        tone_style: Optional tone hint (see :func:`build_narrative_prompt`).
+
+    Returns:
+        The request and the generator; send only through :func:`send_narrative`.
+
+    Raises:
+        LLMError: If the provider is unknown or its generator can't be built.
+    """
+    generator = create_narrative_generator(
+        provider, api_key=api_key, model=model, host=host, timeout=timeout
+    )
+    spec = PROVIDERS[provider]
+    destination = spec.endpoint or (host or DEFAULT_OLLAMA_HOST).rstrip("/")
+    remote = is_remote(provider, host)
+    # The catalog label of a local provider ("Ollama (local, ...)") would be false for a
+    # host that is not this machine, so a remote one is labelled as such.
+    display_name = (
+        f"{spec.display_name.split(' (')[0]} (remote host)"
+        if remote and spec.is_local
+        else spec.display_name
+    )
+    request = NarrativeRequest(
+        provider_id=provider,
+        display_name=display_name,
+        model=model or spec.default_model,
+        destination=destination,
+        remote=remote,
+        system_prompt=_NARRATIVE_SYSTEM_PROMPT,
+        user_prompt=build_narrative_prompt(dossier_context, job_description, tone_style=tone_style),
+    )
+    return request, generator
+
+
+def send_narrative(generator: NarrativeGenerator, request: NarrativeRequest) -> str:
+    """Send a request. The only way the CLI and the bridge call a generator.
+
+    Args:
+        generator: The generator built with ``request`` by :func:`prepare_narrative`.
+        request: The request the user was shown.
+
+    Returns:
+        The generated narrative text.
+
+    Raises:
+        LLMError: If generation fails.
+    """
+    return generator.generate(request.user_prompt, system_prompt=request.system_prompt)

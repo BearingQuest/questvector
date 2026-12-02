@@ -129,6 +129,16 @@
       <div class="hud-row">
         <button id="btn-generate-narrative">Generate Narrative from Last Scan</button>
       </div>
+      <div class="send-preview hidden" id="send-preview">
+        <h3 class="text-warning">Confirm: this exact text will be sent to a remote provider</h3>
+        <p class="hud-hint" id="send-preview-summary"></p>
+        <pre class="hud-output" id="send-preview-text"></pre>
+        <div class="hud-row">
+          <button id="btn-send-narrative">Send</button>
+          <button id="btn-cancel-narrative">Cancel</button>
+        </div>
+      </div>
+      <p class="hud-hint" id="narrative-local-note"></p>
       <pre class="hud-output" id="vault-output"></pre>
       <p class="hud-hint" id="narrative-removed-heading"></p>
       <ul class="hud-list warning" id="narrative-removed"></ul>

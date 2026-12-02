@@ -28,7 +28,7 @@ a job description using a weighted, role-specific mission template; reports
 the match score, gaps, and red flags; and compiles a tailored PDF or DOCX
 resume bundle. Optionally, the user can ask an AI provider of their choice
 to draft a resume summary, including a local model that never leaves the
-machine.
+machine (Ollama on a loopback host).
 
 It comes in two forms that share one Python core:
 
@@ -263,10 +263,16 @@ Acceptance criteria use EARS-style phrasing.
 - WHEN the user configures a provider, THEN the system SHALL show its setup
   link and any caveat before asking for a key.
 
-**R13 — Show what leaves the machine.** **Planned** (backlog item 1).
+**R13 — Show what leaves the machine.** **Built** (backlog item 1, ADR-0034).
 - WHEN a remote provider is selected, THEN before sending, the system SHALL
   show the user exactly what dossier and job-description text will be sent
   and to which provider, and SHALL send nothing unless the user confirms.
+- Remote means Anthropic, OpenAI and Gemini, and Ollama when its host is not
+  a loopback address. The shown text and the sent text come from one object.
+  `qv export --narrative` asks `[y/N]` at a terminal and refuses without one;
+  the desktop shows the text in a panel with Send and Cancel and sends only
+  what matches the previewed content. A loopback Ollama host needs no
+  confirmation.
 
 **R14 — Accuracy guardrails.** **Built.**
 - The narrative prompt SHALL instruct the model to output one first-person
@@ -456,9 +462,11 @@ phase f).
   terms allow test use (backlog item 8).
 - Which local model gives the most accurate summaries on the owner's
   hardware (backlog item 9).
-- Whether the legacy template-schema path is still needed (backlog item 1).
-- Whether to add `MASTER_DEVELOPER_SPEC.pdf` to the repo, or re-point code
-  citations to `docs/QuestVector_Spec.pdf` (backlog item 1).
+- ~~Whether the legacy template-schema path is still needed~~ Decided 1 Dec
+  2026: keep it (flat `id`/`title`, plain `.yaml`/`.yml`), without warnings;
+  see backlog item 1.
+- ~~Whether to add `MASTER_DEVELOPER_SPEC.pdf` to the repo~~ Decided 1 Dec 2026:
+  no. Code now cites PRD requirements and ADRs instead (backlog item 1).
 - Coverage target and which checks are required versus advisory (backlog
   items 2, 4).
 - Whether ATS rules (R9) should be fixed defaults or template-controlled
