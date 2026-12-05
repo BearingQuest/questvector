@@ -156,6 +156,12 @@ exit condition revised 13 Nov 2026: item 5 is built, so the next step is the
 owner's comparison test on past applications, against pass criteria written
 before the run. The README banner and status table are unchanged until then.
 
+**Comparison test run 4 Dec 2026** (commit f11dd64): failed C3 (2 summary
+errors); passed C1, C2 and C4. Results are in
+[`docs/validation/2026-12-comparison.md`](validation/2026-12-comparison.md). The
+README banner and status table are unchanged, and "proof of concept" stays. The
+exit condition stays open until a rerun passes after item 22.
+
 ## 2. GitHub configuration, modeled on risk-trainer
 ✅ Done 18 Oct 2026 ([ADR-0011](decisions/0011-github-security-baseline.md)):
 actions pinned to SHAs; gitleaks, Semgrep, and pip-audit in CI; Dependabot
@@ -762,3 +768,25 @@ ATS" stays open.
   (PRD R13).
 - **Job-fit reads** beyond the G-Force score (PRD section 9, out of scope until
   decided).
+
+## 22. Findings from the comparison test (4 Dec 2026)
+From the item 1 exit-condition test
+([results](validation/2026-12-comparison.md)); it failed C3. Three parts, decided
+together where noted.
+1. **Combined-claim check for summaries.** The guardrails
+   ([ADR-0032](decisions/0032-summary-guardrails-resume-export-file-check.md))
+   check single terms against the text sent, so a sentence that joins two true
+   facts into a false one passes. This is the "merged facts across roles" input
+   noted on 27 Oct, which item 5 didn't cover. Decide an approach before
+   building: a stricter prompt rule that each claim must come from one excerpt, a
+   check that each sentence's key terms appear together in one excerpt, or both.
+   Then rerun the comparison test with the same criteria; the item 1 exit
+   condition is met only if that rerun passes.
+2. **"stakeholders" reported missing in 3 of 5 jobs.** The owner's career record
+   contains the phrase, so either the workspace dossier lacks it or the matcher
+   misses it. The owner checks first, with a count only (`grep -i -c stakeholder`
+   on the workspace dossier files); the agent never reads the workspace. If the
+   dossier has it, investigate the matcher with a synthetic test.
+3. **Plural from one.** Summaries turned a single event into a plural or a
+   pattern (wording notes in the test, not errors). Consider a prompt rule;
+   decide with part 1.
