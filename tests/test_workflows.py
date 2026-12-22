@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 import shlex
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,14 @@ MODEL_CHECK = WORKFLOWS / "model-check-weekly.yml"
 RELEASE = WORKFLOWS / "release.yml"
 SECURITY = WORKFLOWS / "security.yml"
 DEPENDABOT = Path(__file__).parent.parent / ".github" / "dependabot.yml"
+MAKEFILE = Path(__file__).parent.parent / "Makefile"
+UV_LOCK = Path(__file__).parent.parent / "uv.lock"
+DECISIONS = Path(__file__).parent.parent / "docs" / "decisions"
+# An advisory ID that pip-audit skips (ADR-0035), as in `--ignore-vuln CVE-2026-137940`.
+IGNORE_VULN = re.compile(r"--ignore-vuln[ =]([A-Z]+-[\w-]+)")
+PILLOW_SKIP = "CVE-2026-137940"
+# The newest Pillow with the ImageMath advisory; a fix would be in a later release.
+PILLOW_LAST_AFFECTED = (13, 1, 0)
 # These start from no permissions and grant each job its own (ADR-0022).
 NO_DEFAULT_TOKEN = {"scorecard.yml", "claude-review.yml"}
 USES_LINE = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+)(.*)$")
@@ -273,6 +282,52 @@ def test_pip_audit_daily_does_not_use_the_cache() -> None:
     assert setups
     for step in setups:
         assert step.get("with", {}).get("enable-cache") is False
+
+
+def _ignored_vulns() -> set[str]:
+    """Every `--ignore-vuln` ID in the two pip-audit workflows and the Makefile."""
+    texts = [
+        _run_text(SECURITY, "pip-audit"),
+        _run_text(DAILY, "pip-audit-daily"),
+        MAKEFILE.read_text(encoding="utf-8"),
+    ]
+    return {vuln for text in texts for vuln in IGNORE_VULN.findall(text)}
+
+
+def _locked_version(name: str) -> tuple[int, ...]:
+    """The version of a package in uv.lock, as a tuple of its leading numeric parts."""
+    lock = tomllib.loads(UV_LOCK.read_text(encoding="utf-8"))
+    version = next(pkg["version"] for pkg in lock["package"] if pkg["name"] == name)
+    match = re.match(r"\d+(?:\.\d+)*", version)
+    assert match, f"{name} has no numeric version: {version}"
+    return tuple(int(part) for part in match.group().split("."))
+
+
+def test_ignore_vuln_pattern_reads_both_flag_spellings() -> None:
+    text = "pip-audit --ignore-vuln CVE-2026-1 --ignore-vuln=GHSA-aaaa-bbbb-cccc -r x"
+    assert IGNORE_VULN.findall(text) == ["CVE-2026-1", "GHSA-aaaa-bbbb-cccc"]
+    assert IGNORE_VULN.findall("# --ignore-vuln skips one advisory") == []
+
+
+def test_every_ignored_vulnerability_is_named_in_a_decision_record() -> None:
+    # ADR-0035: a skipped advisory needs a written reason and an exit rule.
+    records = "\n".join(
+        path.read_text(encoding="utf-8") for path in sorted(DECISIONS.glob("[0-9]*.md"))
+    )
+    unexplained = sorted(vuln for vuln in _ignored_vulns() if vuln not in records)
+    assert not unexplained, f"--ignore-vuln IDs with no record in docs/decisions/: {unexplained}"
+
+
+def test_pillow_skip_is_removed_once_a_newer_pillow_is_locked() -> None:
+    # ADR-0035: the skip is for the window with no fixed Pillow. A bump past the last
+    # affected release (where a fix would land) must remove the flag in the same pull request.
+    if PILLOW_SKIP not in _ignored_vulns():
+        return
+    locked = _locked_version("pillow")
+    assert locked <= PILLOW_LAST_AFFECTED, (
+        f"pillow {'.'.join(map(str, locked))} is locked, past 13.1.0: remove "
+        f"--ignore-vuln {PILLOW_SKIP} from both workflows and the Makefile (ADR-0035)"
+    )
 
 
 def test_scorecard_triggers_are_schedule_and_push_to_main_only() -> None:

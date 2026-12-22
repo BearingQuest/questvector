@@ -180,8 +180,12 @@ p/default --metrics=off`, and the same pip-audit run CI uses:
 ```bash
 uv export --locked --all-extras --all-groups --no-emit-project --no-hashes \
   --format requirements-txt | sed 's/ *;.*//' > audit-requirements.txt
-uv run --only-group audit pip-audit --strict --disable-pip --no-deps -r audit-requirements.txt
+uv run --only-group audit pip-audit --strict --disable-pip --no-deps -r audit-requirements.txt \
+  --ignore-vuln CVE-2026-137940
 ```
+The `--ignore-vuln` skips one Pillow advisory that has no fix yet
+([ADR-0035](decisions/0035-pip-audit-ignore-pillow-imagemath.md)); it comes out when a fixed
+Pillow is locked.
 A false positive can be suppressed with an inline
 `# nosemgrep: <rule-id>` comment that states the reason.
 
