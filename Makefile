@@ -16,11 +16,12 @@ check: ## Ruff, mypy, pytest with coverage, template validation
 	find templates -type f -name '*.yaml' -print0 | xargs -0 -n1 uv run qv template validate
 
 # The same commands as the pip-audit job in .github/workflows/security.yml;
-# tests/test_hooks.py fails if the two drift apart.
+# tests/test_hooks.py fails if the two drift apart. --ignore-vuln skips one
+# Pillow advisory with no fix yet (ADR-0035); remove it with the workflows' flag.
 audit: ## pip-audit every package locked in uv.lock
 	uv export --locked --all-extras --all-groups --no-emit-project --no-hashes \
 	  --format requirements-txt | sed 's/ *;.*//' > audit-requirements.txt
-	uv run --locked --only-group audit pip-audit --strict --disable-pip --no-deps -r audit-requirements.txt
+	uv run --locked --only-group audit pip-audit --strict --disable-pip --no-deps -r audit-requirements.txt --ignore-vuln CVE-2026-137940
 
 # CycloneDX SBOM of the locked runtime dependencies and the optional AI
 # extras the wheel can install, never the dev or audit groups, kept in dist/.
