@@ -337,7 +337,10 @@ def parse_openai(page: str, default: str) -> Outcome:
 
 _NOSCRIPT = re.compile(r"<noscript><pre>(.*?)</pre></noscript>", re.DOTALL)
 _GEMINI_H1 = re.compile(r"(?m)^# Gemini deprecations[ \t]*$")
-_GEMINI_BLOCK = re.compile(r"(?m)^#{1,6} ([^\n]+)$|\{% table %\}\n((?s:.*?))\{% /table %\}")
+_GEMINI_BLOCK = re.compile(
+    r"(?m)^#{1,6} ([^\n]+)$|(<table\b.*?</table>)", re.DOTALL | re.IGNORECASE
+)
+_GEMINI_ANCHOR = re.compile(r"\s*\{#[^}]*\}\s*$")
 _GEMINI_HEADER = ["model", "release date", "shutdown date", "recommended replacement"]
 
 
@@ -345,53 +348,54 @@ def parse_gemini(page: str, default: str) -> Outcome:
     """Read the Markdown that aistudio.google.com embeds in a ``<noscript>`` block.
 
     The page's visible DOM is built by JavaScript (no tables in the raw HTML), but
-    the server also embeds the page's Markdown source. Marker: a ``# Gemini
-    deprecations`` line and a table headed ``Model, Release date, Shutdown date,
-    Recommended replacement``. The default is deprecated when it is in the Model
-    column of a row that has a shutdown date, a recommended replacement, or sits
-    under a "Deprecated" heading. If Google drops or reshapes that block, the
-    marker fails and the check reports "can't read", never "all clear".
+    the server also embeds the page's Markdown source. Layout confirmed 21 Dec 2026:
+    a ``# Gemini deprecations`` line, ``##`` and ``###`` headings that end in an
+    anchor such as ``{#gemini-3-models}``, and plain HTML ``<table>`` blocks (the
+    page used Markdoc ``{% table %}`` blocks before). A table's header row is
+    ``Model, Release date, Shutdown date, Recommended replacement``; the first body
+    row uses ``<th>`` cells and later rows ``<td>``, and both are data cells. Only
+    text from the H1 onward is read, so the "AI Agent Context" block above it is
+    ignored. The default is deprecated when it is in the Model column of a row that
+    has a shutdown date, a recommended replacement, or sits under a "Deprecated"
+    heading. If Google drops or reshapes that block, the marker fails and the check
+    reports "can't read", never "all clear".
     """
-    text = next(
-        (
-            html.unescape(block)
-            for block in _NOSCRIPT.findall(page)
-            if _GEMINI_H1.search(html.unescape(block))
-        ),
-        "",
-    )
+    text = ""
+    for block in _NOSCRIPT.findall(page):
+        source = html.unescape(block)
+        if h1 := _GEMINI_H1.search(source):
+            text = source[h1.start() :]
+            break
     if not text:
         return Unreadable("the embedded '# Gemini deprecations' Markdown is missing")
     heading, rows, found_table = "", 0, False
     for match in _GEMINI_BLOCK.finditer(text):
         if match.group(1) is not None:
-            heading = match.group(1)
+            heading = _GEMINI_ANCHOR.sub("", match.group(1))
             continue
-        chunks = re.split(r"(?m)^[ \t]*---[ \t]*$", match.group(2))
-        parsed = [re.findall(r"(?m)^[ \t]*\*(?: ([^\n]*))?[ \t]*$", chunk) for chunk in chunks]
-        header = [cell.strip().lower() for cell in parsed[0][:4]]
-        if header != _GEMINI_HEADER:
-            continue
-        found_table = True
-        for cells in (row for row in parsed[1:] if row):
-            rows += 1
-            cells = [cell.strip() for cell in cells]
-            if not mentions(cells[0], default):
+        for table in _read_tables(match.group(2)).tables:
+            header = [cell.lower() for cell in table[0][:4]] if table else []
+            if header != _GEMINI_HEADER:
                 continue
-            shutdown, replacement = _cell(cells, 2), _cell(cells, 3)
-            reasons = []
-            if _PAGE_DATE.search(shutdown):
-                reasons.append("has a shutdown date")
-            if replacement:
-                reasons.append("has a recommended replacement")
-            if "deprecated" in heading.lower():
-                reasons.append("is under a Deprecated heading")
-            if reasons:
-                return Found(
-                    state=clean(", ".join(reasons)),
-                    date=clean(shutdown) or "no date on the page",
-                    excerpt=excerpt(cells),
-                )
+            found_table = True
+            for cells in (row for row in table[1:] if row):
+                rows += 1
+                if not mentions(cells[0], default):
+                    continue
+                shutdown, replacement = _cell(cells, 2), _cell(cells, 3)
+                reasons = []
+                if _PAGE_DATE.search(shutdown):
+                    reasons.append("has a shutdown date")
+                if replacement:
+                    reasons.append("has a recommended replacement")
+                if "deprecated" in heading.lower():
+                    reasons.append("is under a Deprecated heading")
+                if reasons:
+                    return Found(
+                        state=clean(", ".join(reasons)),
+                        date=clean(shutdown) or "no date on the page",
+                        excerpt=excerpt(cells),
+                    )
     if not found_table:
         return Unreadable("the Model, Release date, Shutdown date table is missing")
     return Clear() if rows else Unreadable("the deprecation tables have no rows")

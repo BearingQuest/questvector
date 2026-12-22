@@ -27,9 +27,10 @@ Python core. Read these before changing anything:
   rules) and the sandbox; agents never edit it. `sandbox.network.strictAllowlist` is not in
   this file: it only takes effect from user or managed settings. On the owner's Mac it is set
   in managed settings (`/Library/Application Support/ClaudeCode/managed-settings.json`), so
-  this file's `allowedDomains` is only the record of the hosts the project needs. `gh` runs
-  outside the sandbox (`sandbox.excludedCommands: ["gh *"]`, the only exclusion): inside it
-  `gh` cannot read its login in `~/.config/gh`. The deny and ask rules still apply to every
+  this file's `allowedDomains` is only the record of the hosts the project needs. A plain
+  `gh` call runs outside the sandbox (`sandbox.excludedCommands: ["gh *"]`, the only
+  exclusion); a call with `cd`, a redirect, `$(...)` or a heredoc stays inside it, where `gh`
+  cannot read its login in `~/.config/gh`. The deny and ask rules still apply to every
   `gh` call, including denies on the token-printing commands (`gh auth token`, `--show-token`,
   `-t`). Trade-off: an excluded `gh` has no filesystem or network limits, and only
   text-matched rules limit it. See ADR-0024.
@@ -67,9 +68,12 @@ the version CI pins:
   and merges every change. Never push to `main` directly and never merge. When you open a
   pull request, fill in every section of `.github/pull_request_template.md`,
   in the same order, in the PR body.
-- Run every `gh` command on its own: no `cd`, `&&`, `;`, pipes or redirects. You
-  already start in the repo. Only a plain `gh` call runs outside the sandbox, where it
-  can read its login.
+- Run every `gh` command on its own: no `cd`, `&&`, `;`, pipes, redirects, `$(...)` or
+  heredocs. You already start in the repo. Only a plain `gh` call runs outside the sandbox,
+  where it can read its login. For a pull request, write the body to a file outside the repo
+  first (for example `/tmp/qv-pr-body.md`, with your file-writing tool, not a shell
+  redirect), then run only
+  `gh pr create --base main --head <branch> --title "<title>" --body-file /tmp/qv-pr-body.md`.
 - Push a branch with `git push origin <branch>`. Never use `-u` or `--set-upstream`: the
   sandbox can't write `.git/config`, so the push fails.
 - A test that needs a pseudo-terminal (pty) skips outside CI, with the reason in the skip

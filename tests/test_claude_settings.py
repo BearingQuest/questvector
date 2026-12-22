@@ -293,10 +293,20 @@ def test_no_allow_rules(settings: dict[str, Any]) -> None:
 
 def test_agents_md_tells_the_agent_to_run_gh_on_its_own() -> None:
     # AGENT-06: only a plain gh call matches excludedCommands and leaves the sandbox,
-    # so AGENTS.md must say not to wrap it in cd, &&, ;, pipes or redirects.
+    # so AGENTS.md must say not to wrap it in cd, &&, ;, pipes, redirects, $(...) or
+    # heredocs, and must give the --body-file way to open a pull request.
     text = _agents_text()
-    assert "Run every `gh` command on its own: no `cd`, `&&`, `;`, pipes or redirects." in text
+    assert (
+        "Run every `gh` command on its own: no `cd`, `&&`, `;`, pipes, redirects, `$(...)` "
+        "or heredocs." in text
+    )
     assert "Only a plain `gh` call runs outside the sandbox" in text
+    assert "a call with `cd`, a redirect, `$(...)` or a heredoc stays inside it" in text
+    assert "not a shell redirect" in text
+    assert (
+        '`gh pr create --base main --head <branch> --title "<title>" '
+        "--body-file /tmp/qv-pr-body.md`" in text
+    )
 
 
 def test_agents_md_forbids_reading_career_workspace() -> None:
