@@ -62,3 +62,14 @@ Option A.
 - Supersedes ADR-0019's statement that the rules live in `CLAUDE.md`; its deny and ask
   decisions stand.
 - Revisit when the template's settings change or the gates change.
+
+## Qualification, 4 Dec 2026
+
+`gh pr create` failed for PRs #62 and #69 with "operation not permitted" on
+`~/.config/gh`. Cause, confirmed 4 Dec 2026: `gh *` is excluded from the sandbox, but only a
+plain `gh` call matches the exclusion. A call that contains `cd`, a redirect, a command
+substitution `$(...)` or a heredoc stays inside the sandbox, where this repo denies reads of
+`~/.config/gh`. A plain `gh repo view BearingQuest/questvector --json name` ran outside the
+sandbox and worked. The decision above stands. `AGENTS.md` now also bans `$(...)` and heredocs
+in a `gh` call, and says to write a PR body to a file outside the repo and pass it with
+`--body-file`.

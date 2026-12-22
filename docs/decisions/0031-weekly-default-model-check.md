@@ -127,3 +127,4 @@ and fail loudly when it is gone. The second was chosen.
 - Adding a provider means adding a page and a parser in
   `scripts/check_default_models.py`; a test fails until that is done.
 - Item 8's run-time warning is still wanted; the two do different jobs.
+- 21 Dec 2026: the Gemini page replaced its Markdoc `{% table %}` blocks with plain HTML tables inside the same embedded Markdown (issue #77). `parse_gemini` now reads those tables; the design above is unchanged: same marker, same rules, and a page it cannot read still fails closed.
