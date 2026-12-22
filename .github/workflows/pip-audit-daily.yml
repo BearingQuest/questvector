@@ -46,7 +46,10 @@ jobs:
         run: |
           uv export --locked --all-extras --all-groups --no-emit-project --no-hashes \
             --format requirements-txt | sed 's/ *;.*//' > audit-requirements.txt
+      # --ignore-vuln skips one Pillow advisory with no fix yet (ADR-0035);
+      # remove it in the PR that locks a fixed Pillow.
       - name: Audit locked dependencies
         run: >-
           uv run --locked --only-group audit
           pip-audit --strict --disable-pip --no-deps -r audit-requirements.txt
+          --ignore-vuln CVE-2026-137940
