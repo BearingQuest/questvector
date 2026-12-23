@@ -127,6 +127,7 @@ qv sync-ast --dir ~/career-workspace --target jd.txt --template devops-senior-mg
 qv template validate ~/career-workspace/templates/starter/devops-senior-mgr.qv-mission.yaml --fix
 qv export --dir ~/career-workspace --bundle acme-resume --format pdf \
     --target jd.txt --template devops-senior-mgr
+qv check-export cv.docx --dir ~/career-workspace   # check a resume DOCX
 qv vault set-key --provider anthropic --dir ~/career-workspace   # store a provider + key, only if you want narrative generation
 
 python -m questvector.desktop.app   # native HUD window (requires a display)
@@ -173,7 +174,7 @@ uv sync --all-extras
 uv run pytest                                   # the whole suite; live tests skip unless turned on
 uv run pytest --cov=questvector --cov-report=term-missing
 ```
-27 of the tests exercise the cloud AI providers and need their SDKs installed (`[llm]`); without them those tests skip with the reason shown. Opt-in live tests run against a local Ollama server and against remote providers; they're skipped unless you turn them on (see `docs/DEVELOPMENT.md`). GitHub Actions runs the suite, type checks, and lint on every pull request. Three further workflows aren't required checks: a daily dependency audit, an OpenSSF Scorecard analysis, and a Claude review of each pull request ([ADR-0022](docs/decisions/0022-scheduled-audit-scorecard-and-claude-review.md)). Linting, type checks, and the full contributor workflow are in [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
+27 of the tests exercise the cloud AI providers and need their SDKs installed (`[llm]`); without them those tests skip with the reason shown. Opt-in live tests run against a local Ollama server and against remote providers; they're skipped unless you turn them on (see `docs/DEVELOPMENT.md`). GitHub Actions runs the suite, type checks, and lint on every pull request. Four further workflows aren't required checks: a daily dependency audit, an OpenSSF Scorecard analysis, and a Claude review of each pull request ([ADR-0022](docs/decisions/0022-scheduled-audit-scorecard-and-claude-review.md)), and a weekly check for retired default models ([ADR-0031](docs/decisions/0031-weekly-default-model-check.md)). Linting, type checks, and the full contributor workflow are in [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
 
 ### Version
 ```bash
@@ -230,7 +231,7 @@ QuestVector has no configuration file. Its tunables are constants in `questvecto
 
 ## 🧭 Features (Python build — this is what exists)
 
-* **`qv` CLI** (stdlib `argparse`) — `launch`, `sync-ast`, `export`, `template validate`, `vault set-key`.
+* **`qv` CLI** (stdlib `argparse`) — `launch`, `sync-ast`, `export`, `check-export`, `template validate`, `vault set-key`.
 * **AST Block Matching:** Deconstruct target Job Descriptions and map them against your career chronology and capabilities.
 * **Community Mission Templates:** Pre-built matching profiles for Senior DevOps, Cybersecurity, Platform Engineering, IT Project Management, and more (7 starter templates included).
 * **Native desktop app** (pywebview) themed to the Tactical Ops Flight Deck HUD, including a live G-Force gauge.
@@ -274,7 +275,7 @@ Do not trust any `questvector.dev` URL, `npx questvector`, or `npm install quest
 | Document | What it covers |
 |---|---|
 | [`docs/PRD.md`](docs/PRD.md) | Product requirements: goals, non-goals, and each requirement marked built or planned |
-| `docs/QuestVector_Spec.pdf` | System specification for the Python build as it exists today: architecture, CLI reference, template schema, matching engine, LLM subsystem |
+| `docs/QuestVector_Spec.pdf` | The 1.0.0 specification (September 2026): architecture, CLI reference, template schema, matching engine, LLM subsystem. It is out of date in places (for example the vault's key-derivation iterations and the supported Python version); for current behavior read [`docs/decisions/`](docs/decisions/) and the PRD. Regenerating it is backlog item 3 |
 | [`docs/decisions/`](docs/decisions/) | Decisions log: why the project is built the way it is |
 | [`CHANGELOG.md`](CHANGELOG.md) | What changed in each version |
 | [`docs/BACKLOG.md`](docs/BACKLOG.md) | Planned work |

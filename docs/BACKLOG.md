@@ -198,6 +198,13 @@ the same time, since CI doesn't verify them yet.
   file, so they can't be told apart from the missing `MASTER_DEVELOPER_SPEC.pdf`.
   When the PDF is regenerated, name `docs/QuestVector_Spec.pdf` in each, and
   check the section numbers (they were not checked against the PDF).
+- **README and PRD now say the spec is out of date (23 Dec 2026).** The README's
+  Documentation table calls `docs/QuestVector_Spec.pdf` the 1.0.0 specification
+  (September 2026), out of date in places, and points readers to `docs/decisions/`
+  and the PRD for current behavior; the PRD says the same. Regenerating the PDF
+  is still open. The review that prompted this also named the test count and the
+  Web Cockpit; the PDF wasn't read for this change, so check both when it is
+  regenerated.
 
 ## 4. Unit tests: CI and optional-extras failures
 ✅ Done 18 Oct 2026, except desktop interface testing, which moves to
