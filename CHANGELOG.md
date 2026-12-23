@@ -13,6 +13,23 @@ record in [`docs/decisions/`](docs/decisions/).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-23
+
+**Scores change:** a posting that skips a template category can score lower than in 1.2.0, because that category no longer counts as 100%. A posting that asks little of the template now shows "not scored (low relevance)". ([ADR-0033](docs/decisions/0033-score-coverage-and-relevance.md))
+
+**Highlights**
+- Resume-style export ([ADR-0032](docs/decisions/0032-summary-guardrails-resume-export-file-check.md)): `qv export --style resume`, or Resume in the desktop window, writes a one-column PDF or DOCX with no tables, text boxes or columns. `--cutoff-years` moves older roles to a dateless line.
+- File check: `qv check-export` reads a resume DOCX two ways and reports layout, contact, date and pronoun problems. A resume-style DOCX export runs it automatically.
+- Send preview ([ADR-0034](docs/decisions/0034-show-and-confirm-what-is-sent.md)): before anything goes to a remote AI provider, QuestVector shows the exact text and sends it only if you confirm. Ollama on the same machine is unchanged.
+- Summary checks ([ADR-0032](docs/decisions/0032-summary-guardrails-resume-export-file-check.md)): numbers, names, technology terms and depth words that aren't in the dossier text that was sent are flagged for review. They are flagged, not blocked.
+- Clearer scoring ([ADR-0033](docs/decisions/0033-score-coverage-and-relevance.md)): coverage of what the posting asks for, plus relevance, which is how much of the template it asks about.
+- PDF fix: text such as "R&D" or "< 100 ms" in a dossier now prints as written.
+- Compatibility: `qv export --narrative` to a remote provider now needs a terminal and a `y`, so a script that pipes the vault passphrase through stdin stops with "Nothing was sent". In `qv sync-ast --json`, `g_force_score` now covers only the categories the posting asks about, and `alert_level` can be `low_relevance`.
+
+**Known limits**
+- The summary checks look at single terms, so a sentence that joins two true facts into a false one can pass. In a test on 5 past applications, 2 of 5 AI summaries had one error of this kind ([results](docs/validation/2026-12-comparison.md)). Read every summary before you use it. The project is still a proof of concept.
+- Pillow, installed through ReportLab, has a medium-severity advisory with no fixed release yet (CVE-2026-137940, ImageMath). QuestVector doesn't use ImageMath ([ADR-0035](docs/decisions/0035-pip-audit-ignore-pillow-imagemath.md)).
+
 ### Added
 - Show and confirm what leaves the machine, backlog item 1 "LLM data flow" ([ADR-0034](docs/decisions/0034-show-and-confirm-what-is-sent.md), PRD R13 is now Built): before anything goes to Anthropic, OpenAI, Gemini or an Ollama server that is not on this machine, `qv export --narrative` prints the exact request (provider, model, destination, system prompt, dossier excerpts and posting; never the key) and asks `[y/N]`; anything but `y` or `yes` sends nothing, exits 1 and writes no file, and with no terminal it refuses. The desktop's Generate Narrative is two steps: `Api.preview_narrative` returns the text and a hash token, the window shows it in a Send/Cancel panel (text only, CSP unchanged), and `Api.generate_narrative(..., token)` rebuilds the request and sends only if the hash still matches. Loopback Ollama (`localhost`, `127.0.0.0/8`, `::1`) is unchanged and says so in one line. One `NarrativeRequest` object supplies the shown text, the token and the sent text; `llm.is_remote` is the one remote rule. No `--confirm-send` flag was added.
 - File check, backlog item 5 part 3 ([ADR-0032](docs/decisions/0032-summary-guardrails-resume-export-file-check.md), PRD R10): `qv check-export <file.docx>` reads a resume DOCX two independent ways (python-docx and the raw `word/document.xml`, no new dependency) and prints one line per finding. It fails (exit 1) on a table, text box, tab, multi-column section or header/footer text, a missing contact field or hyperlink, a role header separated from its title line or a role count that differs between the two readings, a year before the cutoff (`--cutoff-years`) and third-person pronouns; it warns on 15 filler phrases. A resume-style DOCX export runs it automatically. No DOCX page count is given (a DOCX isn't rendered here).
@@ -247,7 +264,8 @@ The first version published as release files: a pre-release on [GitHub Releases]
 - `tj-actions/changed-files` updated to v47 (Dependabot pull request #1 and a
   follow-up commit).
 
-[Unreleased]: https://github.com/BearingQuest/questvector/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/BearingQuest/questvector/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/BearingQuest/questvector/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/BearingQuest/questvector/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/dustenatx/QuestVector/compare/70f380d...v1.1.0
 [1.0.0]: https://github.com/dustenatx/QuestVector/commit/70f380d

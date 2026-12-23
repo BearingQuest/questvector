@@ -23,6 +23,6 @@ particular interest:
 
 ## Supported versions
 
-The latest release (currently 1.2.0) and the latest commit on `main` are
-supported. Older releases (1.1.0 and earlier) are not; upgrade to the latest
+The latest release (currently 1.3.0) and the latest commit on `main` are
+supported. Older releases (1.2.0 and earlier) are not; upgrade to the latest
 release.
