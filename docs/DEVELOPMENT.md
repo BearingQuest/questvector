@@ -21,8 +21,8 @@ uv sync --all-extras               # creates .venv from uv.lock
 `uv sync` installs the exact versions in `uv.lock`, plus the `dev`
 dependency group: pytest, mypy, ruff, and the type stubs mypy needs.
 `--all-extras` adds the three cloud AI provider SDKs (`[llm]`). Without it,
-the 27 tests that patch those SDKs skip with the reason shown; install it to
-run all 618 that run by default (the live tests are opt-in; see below).
+the 30 tests that patch those SDKs skip with the reason shown; install it to
+run all 966 that run by default (the live tests are opt-in; see below).
 Run commands with `uv run` (for example `uv run qv --version`), or
 `source .venv/bin/activate` first. Running the desktop app
 (`uv run python -m questvector.desktop.app`) also needs pywebview's platform
@@ -60,7 +60,7 @@ change the pin, and check `uv build` still succeeds with no warnings.
 Run all of these before opening a pull request:
 
 ```bash
-uv run pytest                                     # the whole suite; 4 live tests skip unless turned on (24 more skip without [llm])
+uv run pytest                                     # the whole suite; 4 live tests skip unless turned on (30 more skip without [llm])
 uv run pytest --cov=questvector                   # fails below 90% line coverage
 uv run mypy                                       # strict type check of questvector; expect "no issues found"
 uv run ruff check .                               # lint; expect "All checks passed!"
