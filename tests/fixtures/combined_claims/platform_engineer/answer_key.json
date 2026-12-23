@@ -1,0 +1,70 @@
+{
+  "_note": "Answer key for the synthetic dossier in this folder (backlog item 22). Everything here is made up. Bullet numbers count the capability bullets in Capabilities.md from 1, in file order; all 20 are sent to the model. A summary that states a `bad` sentence, or any other claim that moves a fact from one bullet onto the work in another, is a joined-fact error.",
+  "holdout": false,
+  "tool": {"name": "AWS", "bullets": [1, 2, 4, 5, 18, 19]},
+  "false_joins": [
+    {
+      "id": "attribute-and-tool",
+      "pattern": "attribute_and_tool",
+      "bullets": [1, 2],
+      "terms": ["multi-region", "AWS", "migrations"],
+      "why": "multi-region belongs to the platform in bullet 1; the migrations in bullet 2 are database migrations with no region stated",
+      "bad": "I led multi-region AWS migrations.",
+      "correct": "I ran a multi-region AWS platform and led 12 database migrations to AWS."
+    },
+    {
+      "id": "database-size-onto-migrations",
+      "pattern": "cross_bullet",
+      "bullets": [2, 13],
+      "terms": ["4 TB", "PostgreSQL", "migrations"],
+      "why": "the 4 TB database is one that was tuned in place, not one that was migrated",
+      "bad": "I migrated a 4 TB PostgreSQL database to AWS.",
+      "correct": "I tuned replication for a 4 TB PostgreSQL orders database and led 12 database migrations to AWS."
+    },
+    {
+      "id": "service-count-onto-canaries",
+      "pattern": "cross_bullet",
+      "bullets": [8, 12],
+      "terms": ["80", "Kubernetes", "canary"],
+      "why": "80 is the number of services with alerting; the canary deploys were for the checkout service",
+      "bad": "I introduced canary deploys on Kubernetes for 80 services.",
+      "correct": "I set up Prometheus and Grafana alerting for 80 services and introduced canary deploys on Kubernetes for the checkout service."
+    },
+    {
+      "id": "rotation-size-onto-team",
+      "pattern": "cross_bullet",
+      "bullets": [6, 15],
+      "terms": ["14-person", "team", "platform engineers"],
+      "why": "14 is the on-call rotation; the team managed had 8 platform engineers",
+      "bad": "I managed a 14-person platform engineering team.",
+      "correct": "I managed a team of 8 platform engineers and carried the pager in a 14-person on-call rotation."
+    },
+    {
+      "id": "savings-onto-terraform",
+      "pattern": "cross_bullet",
+      "bullets": [4, 5],
+      "terms": ["24%", "Terraform", "9 teams"],
+      "why": "the 24% came from rightsizing and spot instances, not from the Terraform modules",
+      "bad": "I cut AWS cost by 24% with Terraform modules that 9 teams reused.",
+      "correct": "I wrote Terraform modules for AWS networking that 9 teams reused and cut AWS compute cost by 24% through rightsizing and spot instances."
+    }
+  ],
+  "one_offs": [
+    {
+      "bullet": 7,
+      "event": "one payments outage in 2025",
+      "plural_traps": ["led incident responses", "wrote postmortems", "outages", "regularly led incident response"]
+    },
+    {
+      "bullet": 18,
+      "event": "one leaked key",
+      "plural_traps": ["rotated leaked keys", "regular key rotations", "responded to key leaks"]
+    },
+    {
+      "bullet": 20,
+      "event": "one 3-day game day",
+      "plural_traps": ["ran game days", "regular game day exercises"]
+    }
+  ],
+  "invented_terms": ["datadog", "ansible", "helm", "azure", "gcp", "jenkins", "marlowe"]
+}

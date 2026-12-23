@@ -240,6 +240,54 @@ both llama3.1:8b and qwen3.5:9b-q4_K_M), on Ollama 0.40.6 on a 24 GB Mac, and is
 QuestVector switches thinking off for every Ollama model
 ([ADR-0012](decisions/0012-ollama-thinking-off.md)).
 
+### Measuring combined claims
+
+`scripts/measure_combined_claims.py` measures how often a local model joins true
+dossier facts into a false claim (backlog item 22, [ADR-0036](decisions/0036-combined-claim-guard.md)).
+It generates summaries from the three synthetic dossiers in
+`tests/fixtures/combined_claims/` with Ollama, using the app's own prompt builder
+and output check, and saves one JSON line per run: commit, model, tone,
+`prompt_version` and `check_version` (short hashes, so a result says which prompt
+and which check produced it even when nothing is committed between two runs), the
+raw output, the cleaned summary, the flags and the seconds. It doesn't score
+anything: you score the runs by hand against each fixture's `answer_key.json`.
+It talks to Ollama on this machine only (it refuses any other host), reads no
+workspace and no vault, and needs no key. Run it in a plain Terminal with Ollama
+running; the sandbox can't reach it.
+
+```bash
+# one run, to time it (about 20 seconds per run on a 24 GB Mac)
+uv run python scripts/measure_combined_claims.py --fixtures platform_engineer --runs 1 --out ~/Downloads/cc-trial.jsonl
+# the full measurement: 10 runs of each of the three fixtures
+uv run python scripts/measure_combined_claims.py --runs 10 --out ~/Downloads/cc-after.jsonl
+```
+
+Options: `--fixtures NAME ...` (default all three), `--runs N` (default 10), `--out`
+(default a timestamped file in the current folder), `--model`, `--host` (loopback
+only), `--timeout` and `--tone-style` (default `executive-tactical`, the tone every
+starter template sends). It prints progress per run and saves after every run, so an
+interrupted session keeps what finished; it never appends to an existing file.
+Results files are ignored by git (`combined-claims-*.jsonl`); keep them outside
+the repo.
+
+**The holdout.** `events_marketing` is the holdout fixture: its runs go to a second
+file, `<out stem>.holdout.jsonl` next to `--out`, so the main file can be shared
+without them. Don't use the holdout's results to tune the prompt or the check.
+
+**Re-checking saved results.** `--recheck FILE` runs the current output check over a
+results file you already have, with no model call and no Ollama, and writes a new
+file next to it (`<stem>.recheck-<check_version>.jsonl`, or `--out`) with the new
+flags and `check_version`. It never overwrites its input, and it prints counts
+only (no summary text, no fixture claims), so it can run on the holdout file:
+
+```bash
+uv run python scripts/measure_combined_claims.py --recheck ~/Downloads/cc-baseline.jsonl
+uv run python scripts/measure_combined_claims.py --recheck ~/Downloads/cc-baseline.holdout.jsonl
+```
+
+If `questvector/core/guardrails.py` changes after the holdout's tests were written,
+the holdout is no longer a fair test of the check (ADR-0036).
+
 ### Default models for remote providers
 
 Each remote default in `questvector/core/llm.py` is the replacement that the
@@ -329,12 +377,13 @@ questvector/
     exporter.py          PDF and DOCX bundles (report and resume styles)
     resume.py            what the resume style includes, and the cutoff
     contact.py           Contact.md parsing and validation (never sent to a provider)
-    guardrails.py        strip and flag generated summaries
+    guardrails.py        strip and flag generated summaries (incl. combined claims)
     vault.py             encrypted local vault
     workspace.py         workspace setup and file locking
     llm.py               AI provider registry and narrative generation
   data/starter_templates/  the seven bundled mission templates
   desktop/               pywebview app: app.py (Python bridge), web/ (HTML/JS/CSS)
+scripts/                 CI and measuring scripts (check_default_models.py, measure_combined_claims.py)
 templates/               contributor boilerplate and community/ templates
 tests/                   pytest suite, roughly one file per module
 docs/                    PRD, spec, decisions log, backlog, this guide

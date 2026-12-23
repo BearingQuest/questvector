@@ -1,0 +1,17 @@
+Senior Platform Engineer, Marlowe Systems (synthetic test posting)
+
+Marlowe Systems is hiring a Senior Platform Engineer to run the cloud platform
+that our customers' payment systems depend on.
+
+What you'll do:
+- Lead multi-region AWS migrations for customer databases, with no downtime
+- Run Kubernetes clusters and keep them reliable for dozens of services
+- Own Terraform modules and the AWS cost of the platform
+- Carry the pager and improve incident response
+- Run release pipelines with GitHub Actions and canary deploys
+- Work with a team of platform engineers in more than one time zone
+
+What you bring:
+- Strong AWS, Kubernetes and PostgreSQL experience
+- A record of keeping production available during large changes
+- Experience mentoring engineers

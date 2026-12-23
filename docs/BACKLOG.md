@@ -331,7 +331,11 @@ Follow-ups found in the PR #7 review (20 Oct 2026), not yet fixed:
 - **Desktop prompt omits the template's tone.** `qv export --narrative`
   passes the template's `tone_style` to `build_narrative_prompt`; the
   desktop app's Generate Narrative doesn't. Make the two build the same
-  prompt, with a test.
+  prompt, with a test. **Still open on 23 Dec 2026, not fixed in item 22:** the
+  desktop's prompt still omits the tone, so a summary made in the window comes
+  from a different prompt than `qv export --narrative`. The item 22
+  measurements (`scripts/measure_combined_claims.py`) use the CLI's tone,
+  `executive-tactical`, so they describe the CLI's prompt.
 
 Set up Ollama on the Mac and choose a model that suits this project: drafting
 a short, accurate resume summary from dossier text. Goals:
@@ -782,24 +786,38 @@ ATS" stays open.
 ## 22. Findings from the comparison test (4 Dec 2026)
 From the item 1 exit-condition test
 ([results](validation/2026-12-comparison.md)); it failed C3. Three parts, decided
-together where noted.
-1. **Combined-claim check for summaries.** The guardrails
-   ([ADR-0032](decisions/0032-summary-guardrails-resume-export-file-check.md))
-   check single terms against the text sent, so a sentence that joins two true
-   facts into a false one passes. This is the "merged facts across roles" input
-   noted on 27 Oct, which item 5 didn't cover. Decide an approach before
-   building: a stricter prompt rule that each claim must come from one excerpt, a
-   check that each sentence's key terms appear together in one excerpt, or both.
-   Then rerun the comparison test with the same criteria; the item 1 exit
-   condition is met only if that rerun passes.
-2. **"stakeholders" reported missing in 3 of 5 jobs.** The owner's career record
-   contains the phrase, so either the workspace dossier lacks it or the matcher
-   misses it. The owner checks first, with a count only (`grep -i -c stakeholder`
-   on the workspace dossier files); the agent never reads the workspace. If the
-   dossier has it, investigate the matcher with a synthetic test.
-3. **Plural from one.** Summaries turned a single event into a plural or a
-   pattern (wording notes in the test, not errors). Consider a prompt rule;
-   decide with part 1.
+together where noted. **Status, 23 Dec 2026: parts 1 and 3 built
+([ADR-0036](decisions/0036-combined-claim-guard.md)), the rerun pending; part 2
+done.**
+1. **Combined-claim check for summaries.** Built 23 Dec 2026 (ADR-0036), both
+   ways: a stricter prompt (each claim from one excerpt, no invented cause,
+   no invented "part of", excerpts labelled `[E1]`, `[E2]` ...) and a
+   `combined_claim` flag for a claim whose distinctive words are not together
+   in any one dossier line. Flags still never block. The measuring script
+   `scripts/measure_combined_claims.py` and the synthetic fixtures in
+   `tests/fixtures/combined_claims` score it; one fixture is a holdout.
+   **After-runs, December 2026** (hand-scored, synthetic data, `gemma4:12b-it-q4_K_M`,
+   30 summaries per prompt, 20 tuning and 10 holdout): summaries with a joined-fact
+   error went from **20 of 30** (baseline: tuning 15 of 20, holdout 5 of 10) to
+   **0 of 30** with the final prompt (holdout 0 of 10), with 0 flags and 0 label leaks.
+   The first new prompt also had 0 of 30 but 12 of 30 ran past 4 sentences (the longest
+   11), so a length rule (3 or 4 sentences, leave the rest out) was added; with it, 2 of
+   30 ran past 4, both 5. 0 in 30 is not proof of zero (the true rate could still be
+   about 10%), on one local model only. The check alone, over the old-prompt summaries:
+   tuning 15 of 15 flagged, 0.70 wrong flags per summary, worst 2 (designed on these, so
+   not its accuracy); **holdout 4 of 5 flagged, 1.4 wrong flags per summary, worst 4,
+   over the limit of 1 and 2**: the check is noisy on looser writing, and the prompt does
+   most of the work. Cost: summaries stay close to the dossier's wording and read more
+   plainly. The bar for moving on (at most 1 summary in 30 with a joined-fact error, and
+   the check flags it) is met by the prompt; the check had nothing to flag.
+   **Still to do:** rerun the comparison test with the same criteria. The item 1 exit
+   condition is met only if that rerun passes; PRD R14 stays Partly built until then.
+2. **"stakeholders" reported missing in 3 of 5 jobs.** **Done 23 Dec 2026, no
+   code change.** The owner checked: the phrase was missing from the owner's
+   dossier, not from the matcher, and the owner has added it.
+3. **Plural from one.** Built 23 Dec 2026 as a prompt rule only (ADR-0036):
+   one event stays one event. The check doesn't look for it (a plural of one
+   event is an accepted miss), so the after-run is where it is measured.
 
 ## 23. Windows in CI
 Decided 23 Dec 2026. Run the test suite on a Windows runner, so the PRD's

@@ -47,3 +47,4 @@ and README. Their dates are the date each decision first appears in the repo.
 | [0033](0033-score-coverage-and-relevance.md) | Score as coverage plus relevance, and a low-relevance alert level | Accepted; partly supersedes 0006 | 2026-11-28 |
 | [0034](0034-show-and-confirm-what-is-sent.md) | Show and confirm what is sent to a remote provider | Accepted | 2026-12-01 |
 | [0035](0035-pip-audit-ignore-pillow-imagemath.md) | Skip one Pillow advisory in pip-audit until a fix exists | Accepted | 2026-12-21 |
+| [0036](0036-combined-claim-guard.md) | Combined-claim guard: single-source prompt rules and a `combined_claim` flag | Accepted; adds to 0032 | 2026-12-23 |

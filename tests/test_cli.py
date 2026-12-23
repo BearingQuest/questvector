@@ -260,15 +260,17 @@ def test_export_with_narrative_calls_llm_generator(
 
 
 def _narrative_export(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, narrative: str, *extra: str
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    narrative: str,
+    *extra: str,
+    capabilities: str = "## Cloud\n- Ran AWS with Terraform and cut spend by 31%\n",
 ) -> Path:
     """Run ``qv export --narrative`` with a mocked provider returning ``narrative``."""
     answer_confirmation(monkeypatch)
     workspace_dir = tmp_path / "ws"
     cli.main(["launch", "--dir", str(workspace_dir)])
-    (workspace_dir / "Capabilities.md").write_text(
-        "## Cloud\n- Ran AWS with Terraform and cut spend by 31%\n", encoding="utf-8"
-    )
+    (workspace_dir / "Capabilities.md").write_text(capabilities, encoding="utf-8")
     jd_path = tmp_path / "jd.txt"
     jd_path.write_text("Looking for AWS Terraform experience", encoding="utf-8")
     monkeypatch.setattr(cli.getpass, "getpass", lambda *_a, **_k: "pass")
@@ -346,6 +348,69 @@ def test_export_json_carries_the_narrative_check(
     assert payload["narrative"]["text"] == "I used Datadog on AWS."
     assert payload["narrative"]["removed"] == ["A second paragraph."]
     assert [f["kind"] for f in payload["narrative"]["flags"]] == ["unsupported_term"]
+
+
+TWO_BULLETS = "## Platform\n- Ran a multi-region Kubernetes platform\n- Moved 12 databases to AWS\n"
+JOINED = "I led multi-region AWS database migrations."
+
+
+def test_export_combined_claim_flag_is_printed_but_never_exported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """R14, backlog item 22: a joined claim is flagged in the output and absent from the file."""
+    bundle = _narrative_export(tmp_path, monkeypatch, JOINED, capabilities=TWO_BULLETS)
+
+    out = capsys.readouterr().out
+    assert "[QV] Review: multi-region | AWS, database: these parts come from different" in out
+    text = docx_text(bundle)
+    assert JOINED in text
+    assert "Review:" not in text
+    assert "different dossier lines" not in text
+
+
+def test_export_json_reports_a_combined_claim_with_its_parts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """R14: qv export --json carries the combined_claim kind and the terms grouped by line."""
+    _narrative_export(tmp_path, monkeypatch, JOINED, "--json", capabilities=TWO_BULLETS)
+
+    out = capsys.readouterr().out
+    flags = json.loads(out[out.index("{") :])["narrative"]["flags"]
+    assert flags == [
+        {
+            "kind": "combined_claim",
+            "sentence": JOINED,
+            "terms": ["multi-region", "AWS", "database"],
+            "parts": [["multi-region"], ["AWS", "database"]],
+        }
+    ]
+
+
+def test_the_prompt_is_labelled_but_the_check_gets_the_unlabelled_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R14, backlog item 22: [E1] labels go to the model only; a label is never source text."""
+    seen: dict[str, str] = {}
+    real_send, real_check = cli.send_narrative, cli.check_narrative
+
+    def spy_send(generator: object, request: object) -> str:
+        seen["prompt"] = request.user_prompt  # type: ignore[attr-defined]
+        return real_send(generator, request)  # type: ignore[arg-type]
+
+    def spy_check(raw: str, sent_text: str) -> object:
+        seen["sent"] = sent_text
+        return real_check(raw, sent_text)
+
+    monkeypatch.setattr(cli, "send_narrative", spy_send)
+    monkeypatch.setattr(cli, "check_narrative", spy_check)
+
+    _narrative_export(tmp_path, monkeypatch, JOINED, capabilities=TWO_BULLETS)
+
+    assert (
+        "[E1] Ran a multi-region Kubernetes platform\n[E2] Moved 12 databases to AWS"
+        in (seen["prompt"])
+    )
+    assert seen["sent"] == "Ran a multi-region Kubernetes platform\nMoved 12 databases to AWS"
 
 
 def test_vault_set_key_stores_encrypted_key(
