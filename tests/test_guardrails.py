@@ -29,7 +29,10 @@ NOTE_5_NOV = (
 
 
 def kinds(text: str, sent: str = SENT) -> list[str]:
-    return [flag.kind for flag in check_narrative(text, sent).flags]
+    """The kinds of the four per-term flags; combined_claim has its own tests (ADR-0036)."""
+    return [
+        flag.kind for flag in check_narrative(text, sent).flags if flag.kind != "combined_claim"
+    ]
 
 
 # --- strip -----------------------------------------------------------------
@@ -109,7 +112,11 @@ def test_output_with_no_recognizable_summary_is_returned_as_is() -> None:
 
 def test_a_number_not_in_the_sent_text_is_flagged() -> None:
     """R14: "7+ years" comes from the job description, not the dossier, so it is flagged."""
-    flags = check_narrative("I bring 7+ years of platform experience with AWS.", SENT).flags
+    flags = [
+        f
+        for f in check_narrative("I bring 7+ years of platform experience with AWS.", SENT).flags
+        if f.kind != "combined_claim"
+    ]
 
     assert [f.kind for f in flags] == ["unsupported_number"]
     assert flags[0].terms == ("7+",)
@@ -232,6 +239,7 @@ def test_prompt_forbids_extras_and_invented_facts() -> None:
         "titles, metrics, numbers, dates, durations, employers or technologies",
         "hands-on, expert or deep",
         "not a source of facts about the candidate",
+        "every claim must come from a single excerpt",
     ):
         assert phrase in prompt, phrase
     assert "summary paragraph only" in llm.build_narrative_prompt("a", "b")

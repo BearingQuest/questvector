@@ -192,6 +192,77 @@ def test_generate_narrative_strips_and_flags_in_the_result(tmp_path: Path) -> No
     assert [(f["kind"], f["terms"]) for f in data["flags"]] == [("unsupported_term", ["Datadog"])]
 
 
+def test_generate_narrative_reports_a_combined_claim_in_the_result(tmp_path: Path) -> None:
+    """R14, backlog item 22: the desktop result carries the combined_claim flag and its parts."""
+    workspace_dir = tmp_path / "ws"
+    api = Api()
+    api.launch_workspace(str(workspace_dir))
+    (workspace_dir / "Capabilities.md").write_text(
+        "## Platform\n- Ran a multi-region Kubernetes platform\n- Moved 12 databases to AWS\n",
+        encoding="utf-8",
+    )
+    vault.save_vault(
+        workspace_dir / ".questvector.vault",
+        "pass",
+        vault.VaultData(llm_provider="anthropic", llm_api_keys={"anthropic": "sk-fake"}),
+    )
+
+    with patch("questvector.core.llm.AnthropicNarrativeGenerator") as mock_generator_cls:
+        mock_generator_cls.return_value.generate.return_value = (
+            "I led multi-region AWS database migrations."
+        )
+        response = generate_confirmed(api, workspace_dir, "some jd text", "pass")
+
+    assert response["ok"] is True
+    (flag,) = response["data"]["flags"]
+    assert flag["kind"] == "combined_claim"
+    assert flag["terms"] == ["multi-region", "AWS", "database"]
+    assert flag["parts"] == [["multi-region"], ["AWS", "database"]]
+
+
+def test_the_desktop_prompt_is_labelled_but_the_check_gets_the_unlabelled_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R14, backlog item 22: [E1] labels go to the model only; a label is never source text."""
+    from questvector.desktop import app as desktop_app
+
+    seen: dict[str, str] = {}
+    real_send, real_check = desktop_app.send_narrative, desktop_app.check_narrative
+
+    def spy_send(generator: object, request: object) -> str:
+        seen["prompt"] = request.user_prompt  # type: ignore[attr-defined]
+        return real_send(generator, request)  # type: ignore[arg-type]
+
+    def spy_check(raw: str, sent_text: str) -> object:
+        seen["sent"] = sent_text
+        return real_check(raw, sent_text)
+
+    monkeypatch.setattr(desktop_app, "send_narrative", spy_send)
+    monkeypatch.setattr(desktop_app, "check_narrative", spy_check)
+    workspace_dir = tmp_path / "ws"
+    api = Api()
+    api.launch_workspace(str(workspace_dir))
+    (workspace_dir / "Capabilities.md").write_text(
+        "## Platform\n- Ran a multi-region Kubernetes platform\n- Moved 12 databases to AWS\n",
+        encoding="utf-8",
+    )
+    vault.save_vault(
+        workspace_dir / ".questvector.vault",
+        "pass",
+        vault.VaultData(llm_provider="anthropic", llm_api_keys={"anthropic": "sk-fake"}),
+    )
+
+    with patch("questvector.core.llm.AnthropicNarrativeGenerator") as mock_generator_cls:
+        mock_generator_cls.return_value.generate.return_value = "I ran a platform."
+        generate_confirmed(api, workspace_dir, "some jd text", "pass")
+
+    assert (
+        "[E1] Ran a multi-region Kubernetes platform\n[E2] Moved 12 databases to AWS"
+        in (seen["prompt"])
+    )
+    assert seen["sent"] == "Ran a multi-region Kubernetes platform\nMoved 12 databases to AWS"
+
+
 def test_generate_narrative_ollama_timeout_returns_error_instead_of_raising(tmp_path: Path) -> None:
     # A slow local model used to raise a raw TimeoutError through the bridge.
     workspace_dir = tmp_path / "ws"

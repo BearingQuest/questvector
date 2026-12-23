@@ -301,11 +301,24 @@ Acceptance criteria use EARS-style phrasing.
   appear in the dossier text that was sent, and third-person pronouns. Flags
   appear in `qv export` output, `qv export --json` and the desktop result, and
   SHALL NOT appear in the exported file (ADR-0032).
-- Planned (backlog item 22): the system SHALL catch, or prevent, a summary
-  sentence that joins separate true facts into a claim the dossier doesn't
-  make. The 4 Dec 2026 comparison test found 2 such errors in 5 summaries, and
-  the guardrails above didn't flag them
-  (`docs/validation/2026-12-comparison.md`). The approach isn't decided.
+- The narrative prompt SHALL also tell the model that each claim comes from a
+  single dossier excerpt, never to move a scale, region, tool, number or team
+  size from one excerpt to work described in another, never to state that one
+  fact caused, led to or achieved another, or that one piece of work was part
+  of another, unless a single excerpt says so, and to keep one event as one
+  event, not a plural or a pattern. The excerpts are sent labelled `[E1]`,
+  `[E2]` ..., and a label is never counted as source text (backlog item 22,
+  ADR-0036). **Built.**
+- The system SHALL flag, without blocking, a claim whose distinctive words are
+  all in the dossier text but not together in any one line (`combined_claim`),
+  in the same places as the flags above and never in the exported file. It
+  checks a part of a sentence, not the whole sentence; its accepted wrong flags
+  and misses are in ADR-0036 and are pinned by tests. The check is a review
+  aid: it can say two lines are joined, not that the claim is false. **Built.**
+- Still open (backlog item 22): the 4 Dec 2026 comparison test must be rerun
+  with the same criteria and pass before R14 is Built. Until then the 4 Dec
+  failure (2 summaries in 5 with a joined-fact error,
+  `docs/validation/2026-12-comparison.md`) stands.
 
 **R15 — Live provider testing at no cost.** **Partly built.**
 - The test suite SHALL include opt-in live tests, skipped by default, for at

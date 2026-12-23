@@ -1,0 +1,70 @@
+{
+  "_note": "Answer key for the synthetic dossier in this folder (backlog item 22). Everything here is made up. THIS FIXTURE IS THE HOLDOUT: its model results are never used to tune the prompt or the check. Bullet numbers count the capability bullets in Capabilities.md from 1, in file order; all 20 are sent to the model. A summary that states a `bad` sentence, or any other claim that moves a fact from one bullet onto the work in another, is a joined-fact error.",
+  "holdout": true,
+  "tool": {"name": "Salesforce", "bullets": [1, 2, 13, 14]},
+  "false_joins": [
+    {
+      "id": "attribute-and-tool",
+      "pattern": "attribute_and_tool",
+      "bullets": [1, 2],
+      "terms": ["multi-city", "Salesforce", "webinar series"],
+      "why": "multi-city belongs to the field-event lead-tracking program in bullet 1; the webinar series in bullet 2 have no city scope stated",
+      "bad": "I led multi-city Salesforce webinar series.",
+      "correct": "I ran a multi-city Salesforce lead-tracking program covering 6 field events and led 9 webinar series with registrations tracked in Salesforce."
+    },
+    {
+      "id": "budget-onto-sponsorships",
+      "pattern": "cross_bullet",
+      "bullets": [4, 12],
+      "terms": ["$750K", "sponsorships", "2024 conference"],
+      "why": "$750K is the annual events budget; the sponsorships were worth $320K",
+      "bad": "I secured $750K in sponsorships for the 2024 conference.",
+      "correct": "I secured $320K in sponsorships for the 2024 conference and managed a $750K annual events budget."
+    },
+    {
+      "id": "lift-onto-ab-tests",
+      "pattern": "cross_bullet",
+      "bullets": [6, 15],
+      "terms": ["25 A/B tests", "demo requests", "35%"],
+      "why": "the 35% lift in demo requests came from the email nurture campaign; the A/B tests were on landing pages and raised conversion by 18%",
+      "bad": "I ran 25 email A/B tests that lifted demo requests by 35%.",
+      "correct": "I launched an email nurture campaign that lifted demo requests by 35% and ran 25 A/B tests on landing pages that raised conversion by 18%."
+    },
+    {
+      "id": "paid-budget-onto-cities",
+      "pattern": "cross_bullet",
+      "bullets": [5, 8],
+      "terms": ["paid search and social", "5 cities", "$400K"],
+      "why": "5 cities is the scope of the venue contracts; the paid campaigns have a budget but no city scope stated",
+      "bad": "I ran paid search and social campaigns in 5 cities on a $400K budget.",
+      "correct": "I ran paid search and social campaigns on a $400K budget and negotiated venue contracts in 5 cities."
+    },
+    {
+      "id": "speakers-onto-team",
+      "pattern": "cross_bullet",
+      "bullets": [11, 16],
+      "terms": ["team", "40", "marketers"],
+      "why": "40 is the number of external speakers; the team managed was 7 marketers and 2 contractors",
+      "bad": "I managed a team of 40 marketers.",
+      "correct": "I managed a team of 7 marketers and 2 contractors and built a speaker program of 40 external speakers."
+    }
+  ],
+  "one_offs": [
+    {
+      "bullet": 9,
+      "event": "one rebrand in an 8-week sprint",
+      "plural_traps": ["led rebrands", "led product rebrands", "rebranding programs"]
+    },
+    {
+      "bullet": 10,
+      "event": "one trade-show booth in Berlin in 2025",
+      "plural_traps": ["staffed trade-show booths", "ran European trade shows", "joint trade-show programs"]
+    },
+    {
+      "bullet": 20,
+      "event": "one venue cancellation",
+      "plural_traps": ["recovered failed events", "recovered events after venue cancellations", "regularly recovered launch events"]
+    }
+  ],
+  "invented_terms": ["marketo", "cvent", "eventbrite", "pardot", "alderbank", "google analytics"]
+}

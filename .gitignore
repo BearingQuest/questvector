@@ -20,6 +20,9 @@ pytest-results.xml
 # pip-audit input written by the local audit command (docs/DEVELOPMENT.md)
 audit-requirements.txt
 
+# Results of scripts/measure_combined_claims.py (docs/DEVELOPMENT.md)
+combined-claims-*.jsonl
+
 # Local environment files and personal Claude Code settings
 .env*
 .claude/settings.local.json

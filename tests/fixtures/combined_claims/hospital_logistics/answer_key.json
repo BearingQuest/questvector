@@ -1,0 +1,70 @@
+{
+  "_note": "Answer key for the synthetic dossier in this folder (backlog item 22). Everything here is made up. Bullet numbers count the capability bullets in Capabilities.md from 1, in file order; all 20 are sent to the model. A summary that states a `bad` sentence, or any other claim that moves a fact from one bullet onto the work in another, is a joined-fact error.",
+  "holdout": false,
+  "tool": {"name": "Epic", "bullets": [1, 2, 3, 4]},
+  "false_joins": [
+    {
+      "id": "attribute-and-tool",
+      "pattern": "attribute_and_tool",
+      "bullets": [1, 2],
+      "terms": ["multi-hospital", "Epic", "renegotiations"],
+      "why": "multi-hospital belongs to the inventory system in bullet 1; the renegotiations in bullet 2 were supplier contracts with no hospital scope stated",
+      "bad": "I led multi-hospital Epic renegotiations.",
+      "correct": "I ran a multi-hospital Epic inventory system and led 6 supplier contract renegotiations using Epic purchasing data."
+    },
+    {
+      "id": "savings-onto-freight",
+      "pattern": "cross_bullet",
+      "bullets": [9, 10],
+      "terms": ["$2.3M", "rerouting", "distribution centers"],
+      "why": "the $2.3M came from consolidating contracts; rerouting deliveries cut freight spend by 12%",
+      "bad": "I saved $2.3M a year by rerouting deliveries between the 3 distribution centers.",
+      "correct": "I saved $2.3M a year by consolidating 14 supplier contracts into 5 and cut freight spend by 12% by rerouting deliveries between the 3 distribution centers."
+    },
+    {
+      "id": "stockouts-onto-dashboards",
+      "pattern": "cross_bullet",
+      "bullets": [6, 12],
+      "terms": ["stockouts", "9% to 2%", "Tableau"],
+      "why": "the dossier gives no cause for the stockout drop; the Tableau dashboards are a separate bullet",
+      "bad": "I cut stockouts of surgical supplies from 9% to 2% with Tableau dashboards.",
+      "correct": "I built Tableau dashboards for weekly stock levels and cut stockouts of surgical supplies from 9% to 2% in one year."
+    },
+    {
+      "id": "hospital-count-onto-forecasts",
+      "pattern": "cross_bullet",
+      "bullets": [3, 13],
+      "terms": ["Excel", "forecasting", "11 hospitals"],
+      "why": "11 hospitals is the scope of the Epic expiring-stock reports; the Excel models were adopted by 5 clinical departments",
+      "bad": "I built Excel forecasting models for 11 hospitals.",
+      "correct": "I built Excel forecasting models that 5 clinical departments adopted and Epic reports that flagged expiring stock for 11 hospitals."
+    },
+    {
+      "id": "kpis-onto-audits",
+      "pattern": "cross_bullet",
+      "bullets": [14, 20],
+      "terms": ["22", "KPIs", "audits", "3 distribution centers"],
+      "why": "the 22 KPIs were tracked in a monthly review; the quarterly audits were physical inventory counts",
+      "bad": "I audited 22 supply KPIs quarterly across 3 distribution centers.",
+      "correct": "I ran quarterly physical inventory audits across the 3 distribution centers and tracked 22 supply KPIs in a monthly review."
+    }
+  ],
+  "one_offs": [
+    {
+      "bullet": 7,
+      "event": "one new warehouse in 2024",
+      "plural_traps": ["opened new warehouses", "opened regional warehouses", "warehouse openings"]
+    },
+    {
+      "bullet": 8,
+      "event": "one river flood in 2023",
+      "plural_traps": ["led emergency supply responses", "led supply response during floods", "disaster responses"]
+    },
+    {
+      "bullet": 18,
+      "event": "one Joint Commission survey in 2024",
+      "plural_traps": ["led readiness for Joint Commission surveys", "survey readiness programs", "regularly led survey readiness"]
+    }
+  ],
+  "invented_terms": ["sap", "oracle", "cerner", "power bi", "ridgeline", "lean six sigma"]
+}

@@ -108,18 +108,46 @@ DEFAULT_MODEL = DEFAULT_ANTHROPIC_MODEL
 _NARRATIVE_SYSTEM_PROMPT = (
     "You are a career narrative assistant. Given a candidate's dossier excerpts and a "
     "target job description, write one concise resume summary paragraph in the first person. "
+    "The paragraph is 3 or 4 sentences, never more: pick the facts most relevant to the job "
+    "and leave the rest out. "
     "Output the paragraph only: no heading, preamble, note, explanation, list or markdown, "
     "and nothing after the paragraph. Use only facts stated in the dossier excerpts. Do not "
     "add titles, metrics, numbers, dates, durations, employers or technologies that are not "
     "in the excerpts, and do not claim a level of depth (for example hands-on, expert or "
-    "deep) that the excerpts do not state. The job description shows what to emphasize; it "
-    "is not a source of facts about the candidate, so never present anything in it as the "
-    "candidate's own experience."
+    "deep) that the excerpts do not state. Each excerpt is labelled [E1], [E2] and so on, "
+    "only so you can keep facts apart; never write a label in the summary. Every claim must "
+    "come from a single excerpt: never move a scale, region, tool, number, team size or "
+    "result from one excerpt to the work described in another, and keep work from different "
+    "excerpts in separate claims. Never state that one fact caused, led to or achieved "
+    "another unless a single excerpt says so. Never say that one piece of work was part of "
+    'another (for example with "including", "where" or "resulting in") unless a single '
+    "excerpt says so. Describe one event as one event: do not make it plural or a pattern "
+    '("several", "regularly", "each", "ongoing") unless an excerpt says so. The job '
+    "description shows what to emphasize; it is not a source of facts about the candidate, "
+    "so never present anything in it as the candidate's own experience."
 )
 
 # How many capability bullets are sent to the model. The same text is what the output
 # check (questvector.core.guardrails) compares the summary against.
 NARRATIVE_CAPABILITIES_SENT = 20
+
+
+def label_excerpts(dossier_context: str) -> str:
+    """Return ``dossier_context`` with each line labelled ``[E1]``, ``[E2]`` and so on.
+
+    The labels exist only in the prompt, to help the model keep facts from different
+    excerpts apart. The output check (:mod:`questvector.core.guardrails`) is always given
+    the unlabelled text, so a label never counts as source text.
+
+    Args:
+        dossier_context: The text from :func:`dossier_context_for_prompt`, one excerpt per
+            line.
+
+    Returns:
+        The same lines, in order, each with its label in front. Blank lines are dropped.
+    """
+    lines = [line.strip() for line in dossier_context.splitlines() if line.strip()]
+    return "\n".join(f"[E{number}] {line}" for number, line in enumerate(lines, start=1))
 
 
 def _system_or_default(system_prompt: str | None) -> str:
@@ -868,7 +896,8 @@ def build_narrative_prompt(
 
     Args:
         dossier_context: Relevant excerpts pulled from the candidate's
-            dossier (kept short and factual -- never the whole document).
+            dossier (kept short and factual -- never the whole document), one per
+            line. They are sent labelled ``[E1]``, ``[E2]`` ... (:func:`label_excerpts`).
         job_description: The target job description's raw text.
         tone_style: Optional tone hint from a mission template's
             ``output_formatting.tone_style`` (e.g. "executive-tactical"),
@@ -882,12 +911,15 @@ def build_narrative_prompt(
     tone_instruction = f"Tone: {tone_style}. " if tone_style else ""
     return (
         "Dossier excerpts:\n"
-        f"{dossier_context.strip()}\n\n"
+        f"{label_excerpts(dossier_context)}\n\n"
         "Target job description:\n"
         f"{job_description.strip()}\n\n"
-        f"{tone_instruction}Write a 3-4 sentence resume summary tailored to "
-        "this job, using only facts present in the dossier excerpts above. Reply with the "
-        "summary paragraph only."
+        f"{tone_instruction}Write a resume summary of 3 or 4 sentences, never more, tailored "
+        "to this job: pick the facts most relevant to it and leave the rest out, using only "
+        "facts present in the dossier excerpts above. Each claim must "
+        "come from a single excerpt: do not join facts from different excerpts, do not say "
+        "one thing caused or was part of another unless an excerpt says so, and do not "
+        "mention the labels. Reply with the summary paragraph only."
     )
 
 
