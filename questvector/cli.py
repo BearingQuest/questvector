@@ -11,14 +11,15 @@ Commands
         Parse a job description, run the Micro-Diff Matching Engine against
         the workspace dossier, and print the G-Force coverage, relevance and
         alert level.
-    qv export --bundle NAME --format {pdf,docx} [--dir PATH]
+    qv export --bundle NAME [--format {docx,pdf}] [--dir PATH]
                [--target JD_FILE --template TEMPLATE_ID] [--narrative]
                [--style {report,resume}] [--cutoff-years [N]] [--json]
         Compile the dossier (optionally with a match summary and an
-        LLM-generated narrative) into a PDF or DOCX bundle. A narrative sent to
-        a remote provider is shown first and needs a yes (R13). A generated
-        narrative is checked: extras are stripped and doubtful sentences are
-        listed (never blocked).
+        LLM-generated narrative) into a DOCX bundle, or a PDF with
+        ``--format pdf``. DOCX is the default because people can edit it more
+        easily. A narrative sent to a remote provider is shown first and needs
+        a yes (R13). A generated narrative is checked: extras are stripped and
+        doubtful sentences are listed (never blocked).
     qv check-export FILE.docx [--dir PATH] [--cutoff-years [N]] [--json]
         Check a resume-style DOCX: tables, text boxes, tabs, headers and footers,
         contact fields and links, role header lines, years before the cutoff,
@@ -515,9 +516,16 @@ def _build_parser() -> argparse.ArgumentParser:
     sync_ast.add_argument("--json", action="store_true", help="Emit JSON output")
     sync_ast.set_defaults(func=_cmd_sync_ast)
 
-    export = subparsers.add_parser("export", help="Compile the dossier into a PDF or DOCX bundle")
+    export = subparsers.add_parser(
+        "export", help="Compile the dossier into a DOCX bundle (or a PDF with --format pdf)"
+    )
     export.add_argument("--bundle", required=True, help="Output bundle name (without extension)")
-    export.add_argument("--format", required=True, choices=("pdf", "docx"), help="Export format")
+    export.add_argument(
+        "--format",
+        choices=("docx", "pdf"),
+        default="docx",
+        help="Export format (default: docx)",
+    )
     export.add_argument("--dir", help="Workspace directory (default: current directory)")
     export.add_argument(
         "--target", help="Optional job description file to include a match summary for"

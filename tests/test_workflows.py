@@ -88,6 +88,7 @@ def test_checkout_does_not_persist_credentials(path: Path) -> None:
 
 
 def test_release_runs_only_on_version_tags() -> None:
+    """R30: the release workflow starts only when a ``v*`` tag is pushed."""
     workflow = _load(WORKFLOWS / "release.yml")
     # PyYAML reads the bare key `on` as the boolean True (YAML 1.1).
     assert workflow[True] == {"push": {"tags": ["v*"]}}
@@ -117,6 +118,7 @@ def test_release_job_runs_no_repository_code() -> None:
 
 
 def test_release_creates_a_draft_and_never_publishes_it() -> None:
+    """R30: the release job makes a draft pre-release, after attesting, and the owner publishes."""
     text = (WORKFLOWS / "release.yml").read_text(encoding="utf-8")
     steps = _load(WORKFLOWS / "release.yml")["jobs"]["release"]["steps"]
     create = next(step["run"] for step in steps if "gh release create" in step.get("run", ""))
@@ -536,6 +538,7 @@ def test_ruff_and_mypy_job_runs_lint_format_check_and_types_without_pyflakes() -
 
 
 def test_release_build_runs_the_same_static_checks_and_writes_the_sbom() -> None:
+    """R30: the build job runs the static checks and writes the SBOM before the checksums."""
     steps = _jobs(RELEASE)["build"]["steps"]
     runs = [step.get("run", "") for step in steps]
     for command in (
@@ -554,6 +557,7 @@ def test_release_build_runs_the_same_static_checks_and_writes_the_sbom() -> None
 
 
 def test_release_attests_and_attaches_the_sbom_without_building_it() -> None:
+    """R30: the release job attests and attaches the SBOM, and runs no make or uv."""
     release = _jobs(RELEASE)["release"]["steps"]
     attest = next(s for s in release if str(s.get("uses", "")).startswith("actions/attest@"))
     assert "dist/sbom.cdx.json" in attest["with"]["subject-path"].split()

@@ -4,8 +4,8 @@
 |---|---|
 | Product | QuestVector: the Python desktop build (`qv` CLI and desktop app), and the planned browser app ([ADR-0016](decisions/0016-browser-app-static-pages.md)) |
 | Owner | Dusten Harrison |
-| Version | 0.3 — 23 Dec 2026 (marks R9 and R10 (ADR-0032), R13 (ADR-0034), R14 (ADR-0032), R20 (ADR-0011, ADR-0021, ADR-0022) and R29 (ADR-0031) Built; R4's rules follow ADR-0027 and ADR-0033; R15 records the Anthropic live run (backlog item 8); section 6 Testability and three section 8 questions record their answers); 0.2 — 28 Oct 2026 (adds the browser app); 0.1 — 15 Oct 2026 (first PRD, written after the 1.0.0 build) |
-| Status | Draft for owner review |
+| Version | 0.4 — 23 Dec 2026 (records the owner's review: DOCX is the default export (R8); mobile browsers are not planned (G8); R4 points to the matcher and its ADRs; the backlog references in R5 and R19 are corrected; R14 is Partly built, with a planned check for combined claims (backlog item 22); the ATS rules stay fixed (R9, backlog item 24); new R30 records how releases work; section 6 Portability and Accessibility and the first-release conditions in section 7 are updated (backlog items 22 to 24)); 0.3 — 23 Dec 2026 (marks R9 and R10 (ADR-0032), R13 (ADR-0034), R14 (ADR-0032), R20 (ADR-0011, ADR-0021, ADR-0022) and R29 (ADR-0031) Built; R4's rules follow ADR-0027 and ADR-0033; R15 records the Anthropic live run (backlog item 8); section 6 Testability and three section 8 questions record their answers); 0.2 — 28 Oct 2026 (adds the browser app); 0.1 — 15 Oct 2026 (first PRD, written after the 1.0.0 build) |
+| Status | Owner reviewed 23 Dec 2026: sections 1 to 4 read in full; sections 5 to 8 reviewed through a list of findings and the owner's decisions on them |
 | Build path | AI-directed. Requirements came from a Google Gemini brainstorming session; Claude built 1.0.0 from them. Changes go through a branch and pull request with CI checks; the owner approves every merge. |
 | Cost constraint | $0 beyond the owner's Claude subscription: no paid APIs, no paid hosting (the browser app's static GitHub Pages site is free for a public repository) |
 | Related documents | `docs/QuestVector_Spec.pdf` (how 1.0.0 worked; out of date in places, see backlog item 3), `docs/decisions/` (why), `docs/BACKLOG.md` (planned work), `CHANGELOG.md` (what changed) |
@@ -27,7 +27,7 @@ QuestVector is a local-first career tool for experienced IT professionals.
 The user keeps their career history as three Markdown files: capabilities,
 chronology, and quantified impact. QuestVector scores that history against
 a job description using a weighted, role-specific mission template; reports
-the match score, gaps, and red flags; and compiles a tailored PDF or DOCX
+the match score, gaps, and red flags; and compiles a tailored DOCX (or PDF)
 resume bundle. Optionally, the user can ask an AI provider of their choice
 to draft a resume summary, including a local model that never leaves the
 machine (Ollama on a loopback host).
@@ -65,7 +65,8 @@ first browser version has no AI (R28).
   without changes to core code.
 - G8. Be usable by less-technical users with no install and no admin
   rights: the browser app works in current desktop Chrome, Safari and
-  Firefox, and in Edge (expected but not yet tested) (§5.9). Mobile browsers aren't a goal until they've been tested.
+  Firefox, and in Edge (expected but not yet tested) (§5.9). Mobile browsers
+  are not planned: the product needs more screen space than a phone gives.
 
 ### Non-goals
 - Hosting, accounts, telemetry, or any public distribution channel other
@@ -78,6 +79,8 @@ first browser version has no AI (R28).
   choice for predictability (ADR-0006); revisit only through a new decision.
 - Writing the whole resume with AI. AI drafts the summary only; experience
   content comes from the dossier.
+- Mobile browsers. The product needs more screen space than a phone gives
+  (G8).
 
 ## 3. Users and use cases
 
@@ -101,7 +104,8 @@ first browser version has no AI (R28).
 - **G-Force score.** The weighted coverage of the template categories the
   posting asks about, as a percentage (coverage), with relevance, gaps, weak
   categories, red flags, and an alert level (ADR-0006, ADR-0033).
-- **Bundle.** A PDF or DOCX compiled from the dossier, optionally with a match
+- **Bundle.** A DOCX (by default, because people can edit it more easily) or
+  a PDF (on request) compiled from the dossier, optionally with a match
   summary and an AI-drafted narrative.
 - **Vault.** An encrypted local file holding the AI provider choice and keys
   (ADR-0002).
@@ -157,8 +161,9 @@ Acceptance criteria use EARS-style phrasing.
   categories, and both SHALL build it from one serializer.
 
 **R4 — Scoring rules.** **Built.**
-- The score SHALL follow the rules in `questvector/core/matcher.py` and spec
-  Section 5. The same inputs SHALL always produce the same score.
+- The score SHALL follow the rules in `questvector/core/matcher.py`, as
+  decided in ADR-0006, ADR-0027 and ADR-0033. The same inputs SHALL always
+  produce the same score.
 - Job-description text, dossier text and template keywords SHALL be normalized
   the same way before they are compared (ADR-0027).
 - A category with nothing relevant in the job description SHALL be left out
@@ -168,7 +173,7 @@ Acceptance criteria use EARS-style phrasing.
   several categories list it. The low-relevance minimums (5 keywords, 2
   categories) SHALL be capped by the template's own size.
 
-**R5 — Explain the score.** **Planned** (backlog item 10).
+**R5 — Explain the score.** **Planned** (backlog item 15; item 10 is complete).
 - The documentation SHALL include a worked example showing how one job
   description and one dossier produce a given score, so a user can check it
   by hand.
@@ -194,9 +199,12 @@ Acceptance criteria use EARS-style phrasing.
 ### 5.4 Export
 
 **R8 — Bundle export.** **Built.**
-- WHEN the user runs `qv export --bundle <name> --format pdf|docx`, THEN the
+- WHEN the user runs `qv export --bundle <name> [--format docx|pdf]`, THEN the
   system SHALL write the bundle to `bundles/`, including a match summary when
   `--target` and `--template` are given.
+- The format SHALL be DOCX unless the user asks for PDF (`--format pdf`, or
+  PDF in the desktop window's format list, which opens on DOCX), because
+  people can edit a DOCX more easily (decided 23 Dec 2026).
 - The bundle name SHALL be 1-64 letters, digits, `.`, `-` or `_`, starting
   with a letter or digit, and the file SHALL be written inside `bundles/`,
   from both `qv export` and the desktop app; any other name SHALL be refused
@@ -212,7 +220,7 @@ Acceptance criteria use EARS-style phrasing.
   report. The report remains the default style.
 - Exported resumes SHALL use a single column, with no tables, text boxes,
   columns, tab stops, or content in page headers and footers.
-- Each role SHALL have a title line and a "Company | Mon YYYY – Mon YYYY" line,
+- Each role SHALL have a title line and an "Employer | Mon YYYY – Mon YYYY" line,
   with the employer repeated on every role. The resume style SHALL require every
   Chronology heading in the form `Title — Employer (Mon YYYY – Mon YYYY)` (or
   `Present`) and SHALL name each heading that doesn't fit.
@@ -229,6 +237,9 @@ Acceptance criteria use EARS-style phrasing.
   refused by name, and other lines that mention one are left out and reported.
   The cutoff is off by default.
 - The desktop resume export has no summary yet (backlog item 15).
+- The ATS rules above are fixed for now. Letting a mission template change
+  them is planned (backlog item 24) and isn't required for the first full
+  release (decided 23 Dec 2026).
 
 **R10 — Automated output check.** **Built** (backlog item 5; ADR-0032).
 - The system SHALL check an exported DOCX by extracting its text two
@@ -276,7 +287,7 @@ Acceptance criteria use EARS-style phrasing.
   what matches the previewed content. A loopback Ollama host needs no
   confirmation.
 
-**R14 — Accuracy guardrails.** **Built.**
+**R14 — Accuracy guardrails.** **Partly built.**
 - The narrative prompt SHALL instruct the model to output one first-person
   summary paragraph only, to use only facts in the supplied dossier text, to
   add no titles, metrics, numbers, dates, durations, employers, or
@@ -290,6 +301,11 @@ Acceptance criteria use EARS-style phrasing.
   appear in the dossier text that was sent, and third-person pronouns. Flags
   appear in `qv export` output, `qv export --json` and the desktop result, and
   SHALL NOT appear in the exported file (ADR-0032).
+- Planned (backlog item 22): the system SHALL catch, or prevent, a summary
+  sentence that joins separate true facts into a claim the dossier doesn't
+  make. The 4 Dec 2026 comparison test found 2 such errors in 5 summaries, and
+  the guardrails above didn't flag them
+  (`docs/validation/2026-12-comparison.md`). The approach isn't decided.
 
 **R15 — Live provider testing at no cost.** **Partly built.**
 - The test suite SHALL include opt-in live tests, skipped by default, for at
@@ -335,7 +351,7 @@ Acceptance criteria use EARS-style phrasing.
   markup, and its page SHALL set a Content-Security-Policy that allows no
   inline script, no inline style and no network connections (ADR-0029).
 
-**R19 — Interface testing.** **Planned** (backlog items 4, 6).
+**R19 — Interface testing.** **Planned** (backlog items 6 and 15; item 4 is complete).
 - Automated browser tests (for example Playwright) SHALL cover each desktop
   tab's main path: open a workspace, run a match, validate a template, export,
   and configure a provider.
@@ -375,6 +391,26 @@ ADR-0011; zizmor and the other CI hardening later, ADR-0021, ADR-0022).
 - The check SHALL run in CI only, with no API keys; the app SHALL make no new
   network call ([ADR-0001](decisions/0001-local-only-distribution.md),
   [ADR-0031](decisions/0031-weekly-default-model-check.md)).
+
+**R30 — Releases.** **Built** (ADR-0014, ADR-0020, ADR-0023).
+- Only the owner creates `v*` tags. This is a project rule, not something
+  GitHub enforces: the `release-tags` ruleset blocks updating, deleting and
+  force-pushing `v*` tags and doesn't restrict creating them (checked on
+  GitHub on 23 Dec 2026; ADR-0020).
+- WHEN a `v*` tag is pushed, THEN `release.yml` SHALL, in a build job with
+  read-only permissions, check that the tagged commit is on `main` and that
+  the tag matches `questvector.__version__`; run pytest, ruff check, ruff
+  format --check and mypy; build one wheel and one sdist; write a CycloneDX
+  SBOM of the locked runtime dependencies (`sbom.cdx.json`); and write
+  `SHA256SUMS` covering the wheel, sdist and SBOM.
+- THEN a separate release job, which checks out no repository code, SHALL
+  attest build provenance (Sigstore, through `actions/attest`) for the wheel,
+  sdist and SBOM, and create a draft pre-release holding those three files
+  and `SHA256SUMS`, with that version's `CHANGELOG.md` section as its notes.
+  `SHA256SUMS` itself isn't attested.
+- The workflow SHALL never publish. The owner reads the draft and publishes
+  it by hand (ADR-0020). Releases stay marked pre-release until the first
+  full release (section 7).
 
 ### 5.9 Browser app
 
@@ -444,22 +480,31 @@ phase f).
 | Security | Secrets only in the encrypted vault (R16, R17). No secrets in the repository, logs, or bundles. Dependencies audited in CI (R20). |
 | Cost | $0: no paid API is required for any feature; Ollama is a complete alternative (G5). |
 | Accuracy | Generated text is traceable to the dossier (G4, R14). Public descriptions of the project match what has actually been tested. |
-| Portability | Python 3.14 on macOS, Windows, and Linux ([ADR-0013](decisions/0013-python-3-14-uv-lock.md)). The CLI needs no display; the desktop app needs pywebview's platform dependencies. The browser app targets current desktop Chrome, Safari and Firefox, and Edge (expected but not yet tested) (G8); mobile is untested and not a goal yet. |
+| Portability | Python 3.14 on macOS, Windows, and Linux ([ADR-0013](decisions/0013-python-3-14-uv-lock.md)). Tested so far: Linux, in CI on every pull request; macOS, by the owner; Windows not tested yet, with automated tests planned (backlog item 23). The CLI needs no display; the desktop app needs pywebview's platform dependencies. The browser app targets current desktop Chrome, Safari and Firefox, and Edge (expected but not yet tested) (G8). Mobile browsers are not planned (G8). |
 | Maintainability | Full type hints; mypy and lint clean; Google-style docstrings on public code; one exception hierarchy with no bare `except:`; standard library first. |
 | Testability | Every module testable without a network, display, or API key. ~~Coverage target to be set under backlog item 4.~~ Decided 18 Oct 2026: 90% line coverage, enforced in CI (`fail_under = 90` in `pyproject.toml`; the full install enforces it, see `docs/DEVELOPMENT.md`). |
-| Accessibility | Desktop app usable by keyboard with visible focus; color never the only signal of match status. |
+| Accessibility | A target, not met yet: desktop app usable by keyboard with visible focus; color never the only signal of match status. The desktop app has no visible focus styles today (backlog item 15). |
 
 ## 7. Definition of done for the first full (non-pre-release) release
 
-1. Every requirement marked Planned for backlog items 1, 4, 5, 8, 9, and 13 is
-   built, or deferred in writing with its reason.
-2. All CI checks green on `main`; required checks enforced by branch
-   protection.
+1. Backlog item 22 is fixed, and a rerun of the comparison test
+   (`docs/validation/2026-12-comparison.md`) passes all four criteria (C1 to
+   C4). Deferred past the first full release (decided 23 Dec 2026):
+   - R19, interface testing (backlog items 6 and 15).
+   - The Gemini live run in R15.
+   - R5, the worked example (backlog item 15).
+   - The desktop redesign (backlog item 15).
+   - The browser app (R22 to R28).
+   - Windows CI (backlog item 23).
+   - Resume format rules a mission template can change (backlog item 24).
+2. All CI checks green on `main`; required checks enforced by the `main`
+   ruleset (R20).
 3. Narrative generation run end to end with a real local Ollama model and at
    least one remote provider at no extra cost (a free tier or already-paid
    API credits); results recorded.
 4. README, spec, PRD, and `CHANGELOG.md` agree, and "never been tested"
-   wording is replaced per backlog item 1's exit condition.
+   wording is replaced per backlog item 1's exit condition. The spec PDF
+   still has to be regenerated first (backlog item 3).
 5. The owner has run a full cycle with their own dossier: launch, match,
    export, review the bundle.
 
@@ -482,8 +527,10 @@ phase f).
   (section 6). Eight required checks, listed in `.github/rulesets/main.json`;
   the daily audit, Scorecard, Claude review and weekly model check are
   advisory (ADR-0022, ADR-0031).
-- Whether ATS rules (R9) should be fixed defaults or template-controlled
-  settings.
+- ~~Whether ATS rules (R9) should be fixed defaults or template-controlled
+  settings~~ Decided 23 Dec 2026: the ATS rules stay fixed for now. Letting
+  mission templates change them is planned as backlog item 24; it isn't
+  required for the first full release.
 
 ## 9. Out of scope (candidates for later)
 

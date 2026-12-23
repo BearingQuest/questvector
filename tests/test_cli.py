@@ -114,6 +114,32 @@ def test_export_produces_pdf_bundle(tmp_path: Path) -> None:
     assert (workspace_dir / "bundles" / "my-resume.pdf").exists()
 
 
+def test_export_without_format_writes_a_docx(tmp_path: Path) -> None:
+    """R8: DOCX is the default export format; no PDF is written."""
+    workspace_dir = tmp_path / "ws"
+    cli.main(["launch", "--dir", str(workspace_dir)])
+
+    exit_code = cli.main(["export", "--dir", str(workspace_dir), "--bundle", "my-resume"])
+
+    assert exit_code == 0
+    assert (workspace_dir / "bundles" / "my-resume.docx").exists()
+    assert not (workspace_dir / "bundles" / "my-resume.pdf").exists()
+
+
+def test_export_with_format_pdf_writes_a_pdf_and_no_docx(tmp_path: Path) -> None:
+    """R8: --format pdf still gives a PDF, a real one, and no DOCX."""
+    workspace_dir = tmp_path / "ws"
+    cli.main(["launch", "--dir", str(workspace_dir)])
+
+    exit_code = cli.main(
+        ["export", "--dir", str(workspace_dir), "--bundle", "my-resume", "--format", "pdf"]
+    )
+
+    assert exit_code == 0
+    assert (workspace_dir / "bundles" / "my-resume.pdf").read_bytes().startswith(b"%PDF")
+    assert not (workspace_dir / "bundles" / "my-resume.docx").exists()
+
+
 @pytest.mark.parametrize("name", ["../x", "a/b", "/abs/path", "", "a" * 65, ".", ".."])
 def test_export_rejects_bad_bundle_names(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
@@ -694,15 +720,16 @@ def resume_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return workspace_dir
 
 
-def resume_args(workspace_dir: Path, *extra: str, fmt: str = "docx") -> list[str]:
+def resume_args(workspace_dir: Path, *extra: str, fmt: str | None = "docx") -> list[str]:
+    """Resume export arguments; ``fmt=None`` leaves ``--format`` out to get the default."""
+    format_args = [] if fmt is None else ["--format", fmt]
     return [
         "export",
         "--dir",
         str(workspace_dir),
         "--bundle",
         "cv",
-        "--format",
-        fmt,
+        *format_args,
         "--style",
         "resume",
         *extra,
@@ -954,6 +981,17 @@ def test_resume_docx_export_runs_the_check_and_prints_it(
 
     out = capsys.readouterr().out
     assert "[QV] Check PASS: 0 problem(s), 0 warning(s)" in out
+
+
+def test_resume_export_without_format_writes_a_docx_and_runs_the_check(
+    resume_workspace: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """R8, R10: with no --format a resume is a DOCX, and it still gets the DOCX file check."""
+    assert cli.main(resume_args(resume_workspace, "--cutoff-years", fmt=None)) == 0
+
+    assert (resume_workspace / "bundles" / "cv.docx").exists()
+    assert not (resume_workspace / "bundles" / "cv.pdf").exists()
+    assert "[QV] Check PASS: 0 problem(s), 0 warning(s)" in capsys.readouterr().out
 
 
 def test_resume_docx_export_exits_1_when_the_check_fails_but_keeps_the_file(

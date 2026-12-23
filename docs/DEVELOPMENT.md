@@ -22,7 +22,7 @@ uv sync --all-extras               # creates .venv from uv.lock
 dependency group: pytest, mypy, ruff, and the type stubs mypy needs.
 `--all-extras` adds the three cloud AI provider SDKs (`[llm]`). Without it,
 the 30 tests that patch those SDKs skip with the reason shown; install it to
-run all 966 that run by default (the live tests are opt-in; see below).
+run every test that runs by default (the live tests are opt-in; see below).
 Run commands with `uv run` (for example `uv run qv --version`), or
 `source .venv/bin/activate` first. Running the desktop app
 (`uv run python -m questvector.desktop.app`) also needs pywebview's platform

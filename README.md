@@ -125,13 +125,15 @@ Update a source install with `git pull`. Developing QuestVector itself? Contribu
 qv launch --dir ~/career-workspace
 qv sync-ast --dir ~/career-workspace --target jd.txt --template devops-senior-mgr
 qv template validate ~/career-workspace/templates/starter/devops-senior-mgr.qv-mission.yaml --fix
-qv export --dir ~/career-workspace --bundle acme-resume --format pdf \
-    --target jd.txt --template devops-senior-mgr
+qv export --dir ~/career-workspace --bundle acme-resume \
+    --target jd.txt --template devops-senior-mgr   # writes a DOCX; add --format pdf for a PDF
 qv check-export cv.docx --dir ~/career-workspace   # check a resume DOCX
 qv vault set-key --provider anthropic --dir ~/career-workspace   # store a provider + key, only if you want narrative generation
 
 python -m questvector.desktop.app   # native HUD window (requires a display)
 ```
+
+`qv export` writes a DOCX by default, because people can edit it more easily. Add `--format pdf` to get a PDF. The desktop window's export list starts on DOCX too.
 
 ### Fill in your dossier first
 `qv launch` creates three stub files in the workspace. Until you replace their contents with your own history, a match shows 0% coverage (CRITICAL) wherever the posting asks about your template, because there is nothing to match against. Each file uses the same small Markdown format: `## ` headings, each followed by `- ` bullets. Other heading levels and blank lines are ignored.
@@ -148,7 +150,7 @@ Leave out statements of what you haven't done, such as "No hands-on Kubernetes" 
 
 **Reading the score.** Next to the score, `qv sync-ast`, the desktop window and PDF and DOCX exports show "N of M template keywords in this posting are in your dossier", and each category shows "N of M asked". M counts only the posting's keywords that the template lists for that category, not everything the posting says; N is how many of those your dossier has. "Not asked" means the posting contains none of that category's keywords, and the category is then left out of the score. The G-Force number is the **coverage** of the categories the posting does ask about, so a posting that skips a category neither raises nor lowers it. **Relevance** shows how much of the template the posting asks about ("Relevance: 15 of 36 template keywords (42%)"). When the posting asks about fewer than 5 template keywords or fewer than 2 categories (each capped by the template's size), the alert level is `LOW_RELEVANCE`: the posting asks little of this template, so try another one. A low-relevance result is not scored: the headline reads "not scored (low relevance)", the gauge shows "--" and no category shows a percentage (the `coverage` number is still in `--json`). When it asks about none, the result says "no template keywords found" and shows no coverage number. A category with no keyword list asks about every keyword in the posting. Keyword matching still can't judge seniority or depth, so the numbers are a guide, not a verdict ([ADR-0033](docs/decisions/0033-score-coverage-and-relevance.md)).
 
-**Resume style.** `qv export --bundle cv --format docx --style resume` (or choose Resume in the desktop window) writes a one-column resume that screening software can read, instead of the match report ([ADR-0032](docs/decisions/0032-summary-guardrails-resume-export-file-check.md)). It needs two things:
+**Resume style.** `qv export --bundle cv --style resume` (or choose Resume in the desktop window) writes a one-column resume that screening software can read, instead of the match report ([ADR-0032](docs/decisions/0032-summary-guardrails-resume-export-file-check.md)). It needs two things:
 - **Role headings with months** in `Chronology.md`, in the form `## Title — Employer (Mon YYYY – Mon YYYY)`, with `Present` for a current role: `## Senior SRE — Acme Corp (Jan 2020 – Mar 2023)`. Use the em dash after the title, a three-letter month, and an en dash or hyphen between the dates. If a heading doesn't fit, the error names it. The report style accepts any heading, so nothing breaks until you use the resume style.
 - **A `Contact.md`** in the workspace, one `Key: value` per line: `Name` and `Email` are required; `Location`, `Phone`, `LinkedIn`, `GitHub`, `Website` and `Portfolio` (https URLs) are optional. It stays on your machine: it is never sent to an AI provider and never goes into a narrative prompt. Email and profile URLs become real links.
 
