@@ -4,17 +4,19 @@
 |---|---|
 | Product | QuestVector: the Python desktop build (`qv` CLI and desktop app), and the planned browser app ([ADR-0016](decisions/0016-browser-app-static-pages.md)) |
 | Owner | Dusten Harrison |
-| Version | 0.2 — 28 Oct 2026 (adds the browser app); 0.1 — 15 Oct 2026 (first PRD, written after the 1.0.0 build) |
+| Version | 0.3 — 23 Dec 2026 (marks R9 and R10 (ADR-0032), R13 (ADR-0034), R14 (ADR-0032), R20 (ADR-0011, ADR-0021, ADR-0022) and R29 (ADR-0031) Built; R4's rules follow ADR-0027 and ADR-0033; R15 records the Anthropic live run (backlog item 8); section 6 Testability and three section 8 questions record their answers); 0.2 — 28 Oct 2026 (adds the browser app); 0.1 — 15 Oct 2026 (first PRD, written after the 1.0.0 build) |
 | Status | Draft for owner review |
 | Build path | AI-directed. Requirements came from a Google Gemini brainstorming session; Claude built 1.0.0 from them. Changes go through a branch and pull request with CI checks; the owner approves every merge. |
 | Cost constraint | $0 beyond the owner's Claude subscription: no paid APIs, no paid hosting (the browser app's static GitHub Pages site is free for a public repository) |
-| Related documents | `docs/QuestVector_Spec.pdf` (how 1.0.0 works), `docs/decisions/` (why), `docs/BACKLOG.md` (planned work), `CHANGELOG.md` (what changed) |
+| Related documents | `docs/QuestVector_Spec.pdf` (how 1.0.0 worked; out of date in places, see backlog item 3), `docs/decisions/` (why), `docs/BACKLOG.md` (planned work), `CHANGELOG.md` (what changed) |
 
 This document states what QuestVector must do and why. The system spec
-describes how the current build does it; where the two differ, this
-document states the intent and the spec is updated to match. Every
-requirement is marked **Built** (in 1.0.0 and covered by tests) or
-**Planned** (with its backlog item). Anything not written here is out of
+describes how the 1.0.0 build did it and is out of date in places; where the
+two differ, this document states the intent and the spec is updated to match
+(backlog item 3). Every
+requirement is marked **Built** (in the code and covered by tests; the mark
+or its note says when, in 1.0.0 or in a later change), **Partly built** (the
+lines say which parts) or **Planned** (with its backlog item). Anything not written here is out of
 scope until the owner adds it.
 
 ---
@@ -340,16 +342,21 @@ Acceptance criteria use EARS-style phrasing.
 
 ### 5.8 Repository and CI
 
-**R20 — Pull request checks.** **Partly built.**
+**R20 — Pull request checks.** **Built** (backlog items 2 and 4, 18 Oct 2026,
+ADR-0011; zizmor and the other CI hardening later, ADR-0021, ADR-0022).
 - Built: template validation (R7).
-- Planned (backlog items 2, 4, 6): WHEN a pull request is opened or updated,
+- Built (backlog items 2, 4, 6): WHEN a pull request is opened or updated,
   THEN CI SHALL run tests with coverage, lint (ruff), type checks (mypy),
   static analysis (Semgrep or CodeQL), secret scanning, and a dependency audit
   (pip-audit).
-- Planned: every third-party action SHALL be pinned to a commit SHA, and
-  workflows SHALL default to read-only permissions.
-- Planned: IF any required check fails, THEN the pull request SHALL be
-  blocked from merging into `main`.
+- Built: every third-party action SHALL be pinned to a commit SHA, and
+  workflows SHALL default to read-only permissions (`tests/test_workflows.py`
+  checks both for every workflow).
+- Built: IF any required check fails, THEN the pull request SHALL be blocked
+  from merging into `main`. The live `main` ruleset (25358736) is active and
+  requires the same eight checks as `.github/rulesets/main.json`
+  (checked on GitHub on 23 Dec 2026); `tests/test_workflows.py` checks the
+  file.
 
 **R21 — Records kept current.** **Built** (15 Oct 2026).
 - Every merged change to behavior, packaging, CI, or documentation SHALL add a
@@ -439,7 +446,7 @@ phase f).
 | Accuracy | Generated text is traceable to the dossier (G4, R14). Public descriptions of the project match what has actually been tested. |
 | Portability | Python 3.14 on macOS, Windows, and Linux ([ADR-0013](decisions/0013-python-3-14-uv-lock.md)). The CLI needs no display; the desktop app needs pywebview's platform dependencies. The browser app targets current desktop Chrome, Safari and Firefox, and Edge (expected but not yet tested) (G8); mobile is untested and not a goal yet. |
 | Maintainability | Full type hints; mypy and lint clean; Google-style docstrings on public code; one exception hierarchy with no bare `except:`; standard library first. |
-| Testability | Every module testable without a network, display, or API key. Coverage target to be set under backlog item 4. |
+| Testability | Every module testable without a network, display, or API key. ~~Coverage target to be set under backlog item 4.~~ Decided 18 Oct 2026: 90% line coverage, enforced in CI (`fail_under = 90` in `pyproject.toml`; the full install enforces it, see `docs/DEVELOPMENT.md`). |
 | Accessibility | Desktop app usable by keyboard with visible focus; color never the only signal of match status. |
 
 ## 7. Definition of done for the first full (non-pre-release) release
@@ -458,17 +465,23 @@ phase f).
 
 ## 8. Open questions
 
-- Which free-tier remote provider to use for live tests, and whether its
-  terms allow test use (backlog item 8).
-- Which local model gives the most accurate summaries on the owner's
-  hardware (backlog item 9).
+- ~~Which free-tier remote provider to use for live tests, and whether its
+  terms allow test use~~ Decided 5 Nov 2026 (backlog item 8, R15): Anthropic
+  (`claude-sonnet-5-5`) on the owner's included API credits, synthetic data
+  only; the run passed. A Gemini free-tier run is still open.
+- ~~Which local model gives the most accurate summaries on the owner's
+  hardware~~ Decided 27 Oct 2026 (backlog item 9, ADR-0012):
+  `gemma4:12b-it-q4_K_M`, the default Ollama model.
 - ~~Whether the legacy template-schema path is still needed~~ Decided 1 Dec
   2026: keep it (flat `id`/`title`, plain `.yaml`/`.yml`), without warnings;
   see backlog item 1.
 - ~~Whether to add `MASTER_DEVELOPER_SPEC.pdf` to the repo~~ Decided 1 Dec 2026:
   no. Code now cites PRD requirements and ADRs instead (backlog item 1).
-- Coverage target and which checks are required versus advisory (backlog
-  items 2, 4).
+- ~~Coverage target and which checks are required versus advisory~~ Decided
+  18 Oct 2026 (backlog items 2, 4, ADR-0011): a 90% line-coverage floor
+  (section 6). Eight required checks, listed in `.github/rulesets/main.json`;
+  the daily audit, Scorecard, Claude review and weekly model check are
+  advisory (ADR-0022, ADR-0031).
 - Whether ATS rules (R9) should be fixed defaults or template-controlled
   settings.
 
