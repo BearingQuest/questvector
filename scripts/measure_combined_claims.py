@@ -4,7 +4,7 @@ Backlog item 22. The comparison test of 4 Dec 2026 found summaries that moved an
 attribute (a scale, region, tool or number) from one dossier bullet onto work described
 in another. This script generates summaries from the synthetic dossiers in
 ``tests/fixtures/combined_claims`` with a local Ollama model and saves each one with the
-flags the output check raised, so a person can score them by hand against each fixture's
+flags the output check raised, so the runs can be scored against each fixture's
 ``answer_key.json``. It does not score anything itself.
 
 It builds the prompt and checks the output with the app's own code

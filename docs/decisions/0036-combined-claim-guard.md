@@ -8,7 +8,7 @@ The 4 Dec 2026 comparison test ([results](../validation/2026-12-comparison.md)) 
 
 Owner decision, 23 Dec 2026: do both, a stricter prompt and a check that flags what gets through. Flags still never block and never change the text (ADR-0032). The comparison test scores the final text, so the prompt has to do most of the work and the check is the backup.
 
-Baseline, 23 Dec 2026 (`scripts/measure_combined_claims.py`, `gemma4:12b-it-q4_K_M`, tone `executive-tactical`, commit e5e6e31, check `f7452e2bd403`, synthetic fixtures in `tests/fixtures/combined_claims`): the owner scored the 20 tuning summaries by hand against each fixture's `answer_key.json`. An error is a claim that moves a fact from one bullet onto the work in another, or states a cause the dossier doesn't state; saying one piece of work was "part of" another is an error when the dossier doesn't say so and the wording carries a scale or scope across; a sentence with at least one true reading is a wording note, not an error. Most errors were invented causes between two bullets ("pipelines that moved the company to daily releases"), not a moved scale or region, and the words that differed were ordinary lowercase work words ("renegotiations", "consolidated", "daily releases").
+Baseline, 23 Dec 2026 (`scripts/measure_combined_claims.py`, `gemma4:12b-it-q4_K_M`, tone `executive-tactical`, commit e5e6e31, check `f7452e2bd403`, synthetic fixtures in `tests/fixtures/combined_claims`): the 20 tuning summaries were scored by Claude, in a separate chat, against each fixture's `answer_key.json`, using the owner's rules (below) and the owner's decisions on the unclear cases. The owner ran the script; no one else checked the scores. An error is a claim that moves a fact from one bullet onto the work in another, or states a cause the dossier doesn't state; saying one piece of work was "part of" another is an error when the dossier doesn't say so and the wording carries a scale or scope across; a sentence with at least one true reading is a wording note, not an error. Most errors were invented causes between two bullets ("pipelines that moved the company to daily releases"), not a moved scale or region, and the words that differed were ordinary lowercase work words ("renegotiations", "consolidated", "daily releases").
 
 ## Decision
 
@@ -39,10 +39,10 @@ The script (opt-in, local Ollama, loopback only, never a workspace or vault) wri
 `events_marketing` is the holdout: its model results were never used to tune the prompt or the check. The check was **frozen at `check_version` e68a2c097705** (23 Dec 2026) before the holdout's answer-key sentences were written into tests. If `guardrails.py` changes after that, the holdout is no longer a fair test of the check, and the pull request must say so. If the frozen check got a holdout sentence wrong, the test would pin what it does as a known miss or wrong flag, not change the check.
 
 ## How the check was designed, and what that says about its accuracy
-The check was designed on the same 20 tuning summaries it was then scored on, **so its 15 of 15 on them is not its accuracy.** On those summaries it flags all 15 that the owner scored as having an error (16 of 17 error claims; the one miss is below), and it raises 14 wrong flags, **0.70 per summary**, at most 2 in any one summary; the other options tried caught 0 (names, numbers and scope words only), 12 (work words, cut at every comma) and 11 (proximity) of the 15. Its settings (the light words and the limit of 3) were chosen with those scores in view. The only fair tests are the holdout fixture and the after-run. On the holdout's baseline summaries, which the check never saw during design, it did much worse (below): 4 of 5 flagged and 1.4 wrong flags per summary.
+The check was designed on the same 20 tuning summaries it was then scored on, **so its 15 of 15 on them is not its accuracy.** On those summaries it flags all 15 that were scored as having an error (16 of 17 error claims; the one miss is below), and it raises 14 wrong flags, **0.70 per summary**, at most 2 in any one summary; the other options tried caught 0 (names, numbers and scope words only), 12 (work words, cut at every comma) and 11 (proximity) of the 15. Its settings (the light words and the limit of 3) were chosen with those scores in view. The only fair tests are the holdout fixture and the after-run. On the holdout's baseline summaries, which the check never saw during design, it did much worse (below): 4 of 5 flagged and 1.4 wrong flags per summary.
 
 ## Wrong-flag limit and the bar for the comparison test
-A wrong flag is a `combined_claim` flag on a claim that is true to the dossier or that the owner's scoring does not count as an error. **Limit:** on average at most 1 wrong combined-claim flag per summary, and no summary with more than 2, measured by the owner and reported for the holdout separately. Above that the warning is noise: stop and look, don't keep loosening.
+A wrong flag is a `combined_claim` flag on a claim that is true to the dossier or that the scoring does not count as an error. **Limit:** on average at most 1 wrong combined-claim flag per summary, and no summary with more than 2, measured on the tuning summaries and reported for the holdout separately. Above that the warning is noise: stop and look, don't keep loosening.
 
 **Bar for moving on to the real comparison test:** across the 30 after-runs, at most 1 summary with a joined-fact error, and the check flags it. If the bar is missed, stop and show the results; don't keep adjusting.
 
@@ -51,14 +51,14 @@ A wrong flag is a `combined_claim` flag on a claim that is true to the dossier o
 - **The limit is not met on the holdout.** Run alone over the holdout's 10 baseline summaries (5 of them with an error), the check flagged 4 of those 5 and raised **1.4 wrong flags per summary, worst 4**, over the limit of 1 and 2. On the tuning summaries it raised 0.70 per summary, worst 2, but it was designed on those. **Plainly: the check is noisy on looser writing, and it is a backup, not the main defense. The prompt does most of the work.** The check has not been changed since it was frozen at `e68a2c097705`, and was not changed to fit the holdout result.
 
 ## Measured results
-All hand-scored by the owner against each fixture's `answer_key.json`, on synthetic data, with `gemma4:12b-it-q4_K_M` (tone `executive-tactical`), through `scripts/measure_combined_claims.py`, 30 summaries per prompt (20 tuning, 10 holdout). Scoring rules (owner, 23 Dec 2026): an invented cause counts as an error; so does calling one piece of work part of another when that carries over a scale or scope; a sentence with one true reading does not.
+All scored by Claude (in a separate chat, reading each summary against its fixture's `answer_key.json`) with the owner's rules, on synthetic data, the runs made by the owner, with `gemma4:12b-it-q4_K_M` (tone `executive-tactical`), through `scripts/measure_combined_claims.py`, 30 summaries per prompt (20 tuning, 10 holdout). Scoring rules (owner, 23 Dec 2026): an invented cause counts as an error; so does calling one piece of work part of another when that carries over a scale or scope; a sentence with one true reading does not. The owner decided the unclear cases (an invented cause, a sentence with two readings, "part of" wording); Claude applied the rules to each summary.
 
 **The prompt, as it ran** (the check was e68a2c097705 from the first new prompt on)
 
 | Prompt | Joined-fact error, of 30 | Flags raised | Over 4 sentences | Label leaks |
 |---|---|---|---|---|
-| Baseline (old prompt, old check `f7452e2bd403`) | **20** (tuning 15 of 20, holdout 5 of 10) | 0 on the tuning summaries | 0 | none (no labels) |
-| First new prompt (single-source rules and labels, no length rule) | **0** | 0 | 12 (the longest 11) | not recorded here |
+| Baseline (old prompt, old check `f7452e2bd403`) | **20** (tuning 15 of 20, holdout 5 of 10) | 0 (tuning and holdout) | 0 | none (no labels) |
+| First new prompt (single-source rules and labels, no length rule) | **0** | 0 | 12 (the longest 11) | 0 |
 | **Final prompt** (with the length rule) | **0** (tuning 0 of 20, holdout 0 of 10) | **0** | 2 (both 5) | **0** |
 
 **The check alone**, run with `--recheck` over the baseline (old-prompt) summaries
@@ -68,7 +68,7 @@ All hand-scored by the owner against each fixture's `answer_key.json`, on synthe
 | Tuning (20) | 15 of 15 | 0.70 | 2 | yes, but it was designed on these: not its accuracy |
 | Holdout (10) | 4 of 5 | **1.4** | **4** | **no** |
 
-**What these numbers don't say.** 0 of 30 is not proof of zero: the true rate could still be about 10% (95% confidence). It was measured on one local model, on synthetic dossiers, scored by one person. The check's 15 of 15 on the tuning summaries is not an accuracy figure.
+**What these numbers don't say.** 0 of 30 is not proof of zero: the true rate could still be about 10% (95% confidence). It was measured on one local model, on synthetic dossiers. **An AI did the scoring (Claude, with the owner's rules), and the scores were not independently checked**, so a scoring mistake in either direction would not have been caught. The check's 15 of 15 on the tuning summaries is not an accuracy figure.
 
 ## Consequences
 - **Accepted wrong flags** (each pinned by a test in `tests/test_combined_claim_check.py`):

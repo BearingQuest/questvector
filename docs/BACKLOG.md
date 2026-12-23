@@ -796,7 +796,7 @@ done.**
    in any one dossier line. Flags still never block. The measuring script
    `scripts/measure_combined_claims.py` and the synthetic fixtures in
    `tests/fixtures/combined_claims` score it; one fixture is a holdout.
-   **After-runs, December 2026** (hand-scored, synthetic data, `gemma4:12b-it-q4_K_M`,
+   **After-runs, December 2026** (scored by Claude with the owner's rules, not independently checked; synthetic data, `gemma4:12b-it-q4_K_M`,
    30 summaries per prompt, 20 tuning and 10 holdout): summaries with a joined-fact
    error went from **20 of 30** (baseline: tuning 15 of 20, holdout 5 of 10) to
    **0 of 30** with the final prompt (holdout 0 of 10), with 0 flags and 0 label leaks.

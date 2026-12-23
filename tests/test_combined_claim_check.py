@@ -109,8 +109,9 @@ def test_holdout_correct_version_is_not_flagged(join: dict[str, str]) -> None:
 
 # --- real baseline sentences ----------------------------------------------------------------
 
-# (fixture, sentence, a term the flag must name). Each is a joined-fact error scored on
-# 23 Dec 2026 (an invented cause, or "part of" with a scope carried across).
+# (fixture, sentence, a term the flag must name). Each is a joined-fact error, scored on
+# 23 Dec 2026 by Claude with the owner's rules (an invented cause, or "part of" with a
+# scope carried across).
 CAUGHT = [
     (
         "hospital_logistics",

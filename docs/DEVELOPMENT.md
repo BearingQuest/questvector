@@ -250,7 +250,7 @@ and output check, and saves one JSON line per run: commit, model, tone,
 `prompt_version` and `check_version` (short hashes, so a result says which prompt
 and which check produced it even when nothing is committed between two runs), the
 raw output, the cleaned summary, the flags and the seconds. It doesn't score
-anything: you score the runs by hand against each fixture's `answer_key.json`.
+anything: the runs are scored separately against each fixture's `answer_key.json` (so far by Claude with the owner's rules, not independently checked).
 It talks to Ollama on this machine only (it refuses any other host), reads no
 workspace and no vault, and needs no key. Run it in a plain Terminal with Ollama
 running; the sandbox can't reach it.
