@@ -13,6 +13,12 @@ record in [`docs/decisions/`](docs/decisions/).
 
 ## [Unreleased]
 
+**Behavior change:** `qv export` now writes a DOCX unless you pass `--format pdf`.
+
+### Changed
+- `qv export` writes a DOCX by default (PRD R8, decided 23 Dec 2026: people can edit a DOCX more easily). `--format` is optional and `--format pdf` gives a PDF as before; a script that always passes `--format` is unaffected, and one that relied on the old error when it was missing now gets a DOCX. The desktop window's export list now starts on DOCX, with PDF still available. The README example and the `qv export` help and docstring say so. New tests cover the default for the report and resume styles (the resume DOCX still gets its file check), `--format pdf` and the window's selected option. `docs/DEVELOPMENT.md` no longer states the number of default tests.
+- Docs: the owner's 23 Dec 2026 PRD review. The PRD is version 0.4 and its status says what the owner read and what was reviewed through a list of findings. Mobile browsers are not planned (G8, non-goals, Portability); R4 points to `matcher.py` and ADR-0006, ADR-0027 and ADR-0033 instead of "spec Section 5"; the backlog references in R5 and R19 are corrected; R14 is Partly built, with a planned check for summary sentences that join true facts into a false claim (backlog item 22); R9 and the last open question record that the ATS rules stay fixed (backlog item 24); new R30 describes how releases work; Portability says what has been tested on each system and Accessibility is marked a target not yet met; the first-release conditions in section 7 name what is required and what is deferred. R9's "Company" is now "Employer", as in the code. `docs/BACKLOG.md` adds item 23 (Windows in CI) and item 24 (resume rules a mission template can change), says mobile is not planned in items 15 and 16, and says the PRD is no longer awaiting owner review in item 10. The README banner, status table and "proof of concept" wording are unchanged.
+
 ## [1.3.0] - 2026-12-23
 
 **Scores change:** a posting that skips a template category can score lower than in 1.2.0, because that category no longer counts as 100%. A posting that asks little of the template now shows "not scored (low relevance)". ([ADR-0033](docs/decisions/0033-score-coverage-and-relevance.md))

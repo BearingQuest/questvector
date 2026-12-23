@@ -346,7 +346,7 @@ This becomes the zero-cost, fully private path for real testing, and is the
 fourth provider's first real-world use.
 
 ## 10. Documentation, decisions log, PRD, and changelog
-✅ Complete 15 Oct 2026, except the PRD, which is a draft awaiting owner review.
+✅ Complete 15 Oct 2026. The owner reviewed the PRD on 23 Dec 2026 (version 0.4), so it no longer awaits owner review.
 Bring the project's written record up to the standard used for risk-trainer,
 whose PRD and status docs live in the Applying for Jobs project
 (`claude/risk-trainer-prd.md`, `claude/risk-trainer-status.md`) and can serve
@@ -522,6 +522,9 @@ Compare against risk-trainer's PRD requirements and look:
   focus, keyboard-only use, color never the only signal. The G-Force gauge
   and alert colors need a text equivalent.
 - **Layout:** usable at small window sizes (risk-trainer targets 360 px).
+  *Note, 23 Dec 2026:* the 360 px figure came from risk-trainer. QuestVector
+  doesn't plan mobile (PRD G8), so the UI plan picks the minimum window size
+  instead.
 - **Help and reference content:** risk-trainer has About, Privacy, and a
   reference page. QuestVector equivalents: a short first-run explanation, a
   page explaining the score (PRD R5), the dossier format, and a privacy page
@@ -616,8 +619,8 @@ Work in phases, one pull request each:
   WebCrypto (R24, R28).
 
 Not measured yet, and worth checking before or during phase (c): first-load
-time on slower machines and slow connections, and Edge. Mobile isn't a goal
-until it's tested (PRD G8).
+time on slower machines and slow connections, and Edge. Mobile browsers are
+not planned (PRD G8).
 
 ## 17. Pull request template
 Decided 3 Nov 2026 (owner): QuestVector adopts the base pull request
@@ -797,3 +800,30 @@ together where noted.
 3. **Plural from one.** Summaries turned a single event into a plural or a
    pattern (wording notes in the test, not errors). Consider a prompt rule;
    decide with part 1.
+
+## 23. Windows in CI
+Decided 23 Dec 2026. Run the test suite on a Windows runner, so the PRD's
+Windows claim (section 6, Portability) rests on a test and not on a promise.
+Today CI runs only on `ubuntu-24.04`. The plan must cover:
+- **The runner image,** pinned to a named version, as the Linux job is.
+- **Dependencies:** whether every locked dependency installs on Windows with
+  Python 3.14 (wheels exist, or a build step is needed), with `uv sync --locked`.
+- **Tests that assume Unix:** file permissions (the vault's owner-only mode),
+  file locks, and shell scripts. Each one is fixed, or skipped on Windows
+  with the reason in the skip message.
+- **A new required check** in `.github/rulesets/main.json`, which
+  `tests/test_workflows.py` checks by name. The owner re-applies the ruleset
+  after the merge ([ADR-0011](decisions/0011-github-security-baseline.md)), and
+  the pull request says so.
+- **The stale comment** "16 SDK tests" in `.github/workflows/tests.yml` is
+  fixed in the same pull request (it is 30).
+
+When it is green, the PRD and README may say Windows "has passed automated
+testing only, with no real user use", and nothing stronger.
+
+## 24. Resume format rules a mission template can change
+Decided 23 Dec 2026; not needed for the first full release (PRD R9, section 7).
+The ATS rules for the resume style are fixed today. Before building, settle:
+- **Which rules a template may change.**
+- **Which rules stay fixed,** so a resume still parses and passes
+  `qv check-export` whatever the template says.

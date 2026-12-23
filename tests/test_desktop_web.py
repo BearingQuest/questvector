@@ -36,10 +36,19 @@ class _PageScan(HTMLParser):
         self.style_tags = 0
         self.style_attrs = 0
         self.event_handlers: list[str] = []
+        self.export_format_values: list[str] = []
+        self.export_format_selected: list[str] = []
         self._in_script = False
+        self._in_export_format = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = dict(attrs)
+        if tag == "select":
+            self._in_export_format = values.get("id") == "export-format"
+        if tag == "option" and self._in_export_format:
+            self.export_format_values.append(values.get("value") or "")
+            if "selected" in values:
+                self.export_format_selected.append(values.get("value") or "")
         if tag == "meta" and (values.get("http-equiv") or "").lower() == (
             "content-security-policy"
         ):
@@ -59,6 +68,8 @@ class _PageScan(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if tag == "script":
             self._in_script = False
+        if tag == "select":
+            self._in_export_format = False
 
     def handle_data(self, data: str) -> None:
         if self._in_script and data.strip():
@@ -155,6 +166,14 @@ def test_export_panel_has_a_style_choice_a_cutoff_box_and_a_notes_list() -> None
         assert f'"{element_id}"' in source
     assert 'value="resume"' in html
     assert "api.export_bundle(" in source and "style, cutoffYears" in source
+
+
+def test_export_format_lists_docx_first_and_selects_it() -> None:
+    """R8: the window opens on DOCX, the default format; PDF stays on the list."""
+    scan = _scan_index()
+
+    assert scan.export_format_values == ["docx", "pdf"]
+    assert scan.export_format_selected == ["docx"]
 
 
 def test_export_shows_the_file_check_lines_and_failure_as_text() -> None:
