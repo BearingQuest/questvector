@@ -72,6 +72,7 @@ this module:
 from __future__ import annotations
 
 import hashlib
+import http.client
 import ipaddress
 import json
 import math
@@ -84,7 +85,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from questvector.core.models import Dossier
-from questvector.exceptions import LLMError
+from questvector.exceptions import ContextWindowError, LLMError
 
 # Remote defaults follow each provider's recommended replacement on its
 # deprecation page (checked 4 Nov 2026; sources in docs/DEVELOPMENT.md).
@@ -167,7 +168,11 @@ def _system_or_default(system_prompt: str | None) -> str:
 
 
 def dossier_context_for_prompt(dossier: Dossier) -> str:
-    """Return the dossier text that is sent to the model for a narrative.
+    """Return the first-20 baseline: the dossier text a narrative was built from before ADR-0038.
+
+    The app now gets its bullets from :func:`questvector.core.bullet_choice.choose_bullets`,
+    which sends exactly this text when a dossier has 20 bullets or fewer. This function stays
+    as the baseline the measuring scripts and tests compare against.
 
     Args:
         dossier: The parsed dossier.
@@ -229,12 +234,12 @@ def check_prompt_fits(
         reply_tokens: The room kept for the reply.
 
     Raises:
-        LLMError: If the estimated prompt tokens plus ``reply_tokens`` are over
+        ContextWindowError: If the estimated prompt tokens plus ``reply_tokens`` are over
             :data:`OLLAMA_NUM_CTX`. The message holds only numbers, never the text.
     """
     estimate = estimate_prompt_tokens(_ollama_prompt_text(system_prompt, prompt))
     if estimate + reply_tokens > OLLAMA_NUM_CTX:
-        raise LLMError(
+        raise ContextWindowError(
             f"The job posting is too long for the local model: the request needs up to about "
             f"{estimate:,} tokens plus {reply_tokens:,} for the reply, and the limit is "
             f"{OLLAMA_NUM_CTX:,}. Nothing was sent. Shorten the posting (keep the "
@@ -806,14 +811,90 @@ class OllamaNarrativeGenerator:
                 prompt longer than the model's window has its own message.
         """
         system = _system_or_default(system_prompt)
-        check_prompt_fits(system, prompt, reply_tokens=self._max_tokens)
+        body, context = self._post(system, prompt, self._max_tokens)
+        text = body.get("response")
+        if not text:
+            context["done_reason"] = body.get("done_reason")
+            context["eval_count"] = body.get("eval_count")
+            if body.get("done_reason") != "length":
+                raise LLMError("Ollama returned an empty response", context=context)
+            if body.get("thinking"):
+                raise LLMError(
+                    f"The model spent its whole {self._max_tokens}-token limit reasoning "
+                    "and never answered -- it is a thinking model that ignored the "
+                    "request to switch thinking off",
+                    context=context,
+                )
+            raise LLMError(
+                f"The model hit its {self._max_tokens}-token limit before writing an answer",
+                context=context,
+            )
+        if not isinstance(text, str):
+            raise LLMError("Ollama returned a response that is not text", context=context)
+        return text.strip()
+
+    def ask_on_this_machine(self, system_prompt: str, prompt: str, *, max_tokens: int) -> str:
+        """Send a request that may hold the whole bullet list, and only to this machine.
+
+        The bullet choice (:mod:`questvector.core.bullet_choice`, ADR-0038) is the one
+        caller. The guard is here, before anything is built or sent, so no caller can send
+        the full list to a host that is not this machine, whatever it checked before.
+
+        Args:
+            system_prompt: The system prompt.
+            prompt: The user prompt.
+            max_tokens: The room kept for the reply (``num_predict``).
+
+        Returns:
+            The reply, stripped; an empty string when the server sent no text (the caller
+            decides what that means).
+
+        Raises:
+            LLMError: If the host is not a loopback address (nothing is sent), if the
+                server can't be reached, doesn't have the model, rejects the request or
+                doesn't answer within the timeout, or sends a reply that is not text.
+            ContextWindowError: If the prompt and the reply's room can't fit in the window,
+                or Ollama refuses it as too long.
+        """
+        if is_remote("ollama", self._host):
+            raise LLMError(
+                "Refused: the full list of capability bullets is only ever sent to Ollama "
+                "on this machine, and this host is not this machine. Nothing was sent.",
+                context={"host": self._host},
+            )
+        body, context = self._post(system_prompt, prompt, max_tokens)
+        text = body.get("response")
+        if text is None or text == "":
+            return ""
+        if not isinstance(text, str):
+            raise LLMError("Ollama returned a response that is not text", context=context)
+        return text.strip()
+
+    def _post(
+        self, system: str, prompt: str, max_tokens: int
+    ) -> tuple[dict[str, Any], dict[str, object]]:
+        """Send one ``/api/generate`` request and return the decoded reply.
+
+        Args:
+            system: The system prompt.
+            prompt: The user prompt.
+            max_tokens: The room kept for the reply (``num_predict``).
+
+        Returns:
+            The reply's JSON object and the diagnostic context for any error built from it.
+
+        Raises:
+            ContextWindowError: If the prompt can't fit, or Ollama refuses it as too long.
+            LLMError: For every other failure, with the messages the summary has always had.
+        """
+        check_prompt_fits(system, prompt, reply_tokens=max_tokens)
         payload = json.dumps(
             {
                 "model": self._model,
                 "prompt": _ollama_prompt_text(system, prompt),
                 "stream": False,
                 "think": False,
-                "options": {"num_ctx": OLLAMA_NUM_CTX, "num_predict": self._max_tokens},
+                "options": {"num_ctx": OLLAMA_NUM_CTX, "num_predict": max_tokens},
             }
         ).encode("utf-8")
         # S310: the scheme is limited to http(s) in __init__ (tests/test_llm.py).
@@ -825,7 +906,7 @@ class OllamaNarrativeGenerator:
         )
         context: dict[str, object] = {"model": self._model, "host": self._host}
         try:
-            body = _read_json(request, self._timeout)
+            body = read_json(request, self._timeout)
         # HTTPError subclasses URLError, so it must be caught first: a 404
         # means the server answered, not that it's unreachable.
         except urllib.error.HTTPError as exc:
@@ -854,7 +935,16 @@ class OllamaNarrativeGenerator:
         # A timeout while reading the response isn't wrapped in URLError.
         except TimeoutError as exc:
             raise self._timeout_error(context) from exc
-        except json.JSONDecodeError as exc:
+        except (OSError, http.client.HTTPException) as exc:
+            # A connection that fails while the reply is being read (a reset, an
+            # IncompleteRead) is not wrapped in URLError. Timeouts, caught above, keep
+            # their own message.
+            raise LLMError(
+                f"The connection to the Ollama server at {self._host} was lost while its "
+                "reply was being read -- is it still running? Nothing was written.",
+                context=context,
+            ) from exc
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
             raise LLMError(
                 "Ollama returned a response that could not be parsed", context=context
             ) from exc
@@ -863,26 +953,7 @@ class OllamaNarrativeGenerator:
         refusal = _context_refusal(body.get("error"), context)
         if refusal is not None:
             raise refusal
-        text = body.get("response")
-        if not text:
-            context["done_reason"] = body.get("done_reason")
-            context["eval_count"] = body.get("eval_count")
-            if body.get("done_reason") != "length":
-                raise LLMError("Ollama returned an empty response", context=context)
-            if body.get("thinking"):
-                raise LLMError(
-                    f"The model spent its whole {self._max_tokens}-token limit reasoning "
-                    "and never answered -- it is a thinking model that ignored the "
-                    "request to switch thinking off",
-                    context=context,
-                )
-            raise LLMError(
-                f"The model hit its {self._max_tokens}-token limit before writing an answer",
-                context=context,
-            )
-        if not isinstance(text, str):
-            raise LLMError("Ollama returned a response that is not text", context=context)
-        return text.strip()
+        return body, context
 
     def _timeout_error(self, context: dict[str, object]) -> LLMError:
         """Build the error for a server that didn't answer in time.
@@ -901,24 +972,35 @@ class OllamaNarrativeGenerator:
         )
 
 
-def _read_json(request: urllib.request.Request, timeout: float) -> Any:
+# An opener that ignores proxy settings (the http_proxy variables and the macOS system
+# settings, which ``urlopen`` follows). It is used for a loopback host only, so a request to
+# Ollama on this machine can never be handed to a proxy. ADR-0038.
+_NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def read_json(request: urllib.request.Request, timeout: float) -> Any:
     """Send ``request`` and parse the JSON body of the answer.
 
+    A request to a loopback host never goes through a proxy; any other host keeps the
+    behaviour of :func:`urllib.request.urlopen`, which follows the proxy settings.
+
     Args:
-        request: A request built by ``OllamaNarrativeGenerator``, whose host
-            ``__init__`` limits to http(s).
+        request: A request to an Ollama server, whose host the caller limits to http(s).
         timeout: Seconds to wait for the server.
 
     Returns:
         The decoded JSON body.
     """
-    # The scheme is limited to http(s) in OllamaNarrativeGenerator.__init__.
+    # The scheme is limited to http(s) by the callers (OllamaNarrativeGenerator.__init__).
+    open_request = (
+        _NO_PROXY_OPENER.open if _is_loopback_host(request.full_url) else urllib.request.urlopen
+    )
     # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
-    with urllib.request.urlopen(request, timeout=timeout) as resp:  # noqa: S310
+    with open_request(request, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
-def _context_refusal(detail: object, context: dict[str, object]) -> LLMError | None:
+def _context_refusal(detail: object, context: dict[str, object]) -> ContextWindowError | None:
     """Build the error for Ollama's own refusal of a prompt longer than the window.
 
     Ollama 0.40.25 answers a prompt that is too long for the model with an error ("the
@@ -931,11 +1013,12 @@ def _context_refusal(detail: object, context: dict[str, object]) -> LLMError | N
         context: Diagnostic details for the error.
 
     Returns:
-        An :class:`LLMError` saying what to do, or ``None`` if ``detail`` is not that refusal.
+        A :class:`ContextWindowError` saying what to do, or ``None`` if ``detail`` is not that
+        refusal.
     """
     if not isinstance(detail, str) or "longer than the context" not in detail.lower():
         return None
-    return LLMError(
+    return ContextWindowError(
         f"Ollama refused the request: the prompt is longer than the context length available "
         f"to the model (Ollama said: {detail}). No summary was made. Shorten the job posting, "
         "use a model with a larger context length, or export without the AI summary.",

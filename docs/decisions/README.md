@@ -49,3 +49,4 @@ and README. Their dates are the date each decision first appears in the repo.
 | [0035](0035-pip-audit-ignore-pillow-imagemath.md) | Skip one Pillow advisory in pip-audit until a fix exists | Accepted | 2026-12-21 |
 | [0036](0036-combined-claim-guard.md) | Combined-claim guard: single-source prompt rules and a `combined_claim` flag | Accepted; adds to 0032 | 2026-12-23 |
 | [0037](0037-ollama-context-window.md) | Ollama gets an explicit context window, and a prompt that won't fit is refused before it is sent | Accepted; extends 0012 | 2026-12-26 |
+| [0038](0038-choose-the-bullets-sent.md) | Choose the bullets sent for a summary: the local model on this machine, word match for any remote provider; Ollama on this machine ignores proxies | Accepted; builds on 0034, 0036 and 0037 | 2026-12-27 |

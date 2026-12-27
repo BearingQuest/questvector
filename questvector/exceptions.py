@@ -77,3 +77,11 @@ class LLMError(QuestVectorError):
     shape. Callers should degrade gracefully (e.g., skip narrative
     generation) rather than crash the whole workflow.
     """
+
+
+class ContextWindowError(LLMError):
+    """Raised when an Ollama prompt could not fit in the context window: the size check
+    refused it before sending, or the server's own refusal came back. It is an
+    :class:`LLMError`, so callers that catch that are unaffected; the bullet choice
+    (ADR-0038) catches it to fall back to word match instead of stopping.
+    """

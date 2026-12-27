@@ -216,7 +216,7 @@ def test_generate_is_two_steps_and_a_remote_request_waits_for_send() -> None:
     assert source.count("api.preview_narrative(") == 1
     click = source[source.index('"btn-generate-narrative").addEventListener') :]
     local_branch, remote_rest = click.split("pendingNarrative = {", 1)
-    assert 'return sendNarrative(dir, jdText, passphrase, "")' in local_branch  # local only
+    assert 'return sendNarrative(dir, jdText, passphrase, "", busy)' in local_branch  # local only
     assert "if (!request.remote)" in local_branch
     assert "sendNarrative(" not in remote_rest.split('"btn-send-narrative"')[0]
     send = source[source.index('"btn-send-narrative").addEventListener') :]
@@ -228,9 +228,86 @@ def test_generate_is_two_steps_and_a_remote_request_waits_for_send() -> None:
     assert '"NOT SENT"' in cancel
 
 
+def test_the_window_says_which_rule_chose_the_bullets_and_that_a_choice_can_take_a_minute() -> None:
+    """R31 (ADR-0038): a text-only line names the rule, and the status warns of the wait."""
+    html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    source = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+    assert 'id="narrative-bullets-note"' in html
+    assert re.search(r'getElementById\("narrative-bullets-note"\)\.textContent\s*=', source)
+    assert "CHOOSING THE BEST 20 BULLETS, THEN WRITING THE SUMMARY" in source
+    assert "request.pending_choice" in source
+    assert "request.bullet_choice.message" in source  # the remote panel shows the rule too
+
+
 def test_loopback_ollama_shows_the_one_line_note_and_no_panel() -> None:
     """R13: a request that stays on this machine fills the note and never shows the panel."""
     source = (WEB_DIR / "app.js").read_text(encoding="utf-8")
     branch = source[source.index("if (!request.remote)") :].split("pendingNarrative = {", 1)[0]
     assert 'getElementById("narrative-local-note").textContent = request.notice' in branch
     assert 'classList.remove("hidden")' not in branch
+
+
+def _function_body(source: str, header: str) -> str:
+    """Return the text of the JavaScript function that starts with ``header``."""
+    start = source.index(header)
+    depth, index = 0, source.index("{", start)
+    begin = index
+    while True:
+        depth += {"{": 1, "}": -1}.get(source[index], 0)
+        index += 1
+        if depth == 0:
+            return source[begin:index]
+
+
+def test_the_status_covers_both_steps_and_counts_elapsed_time_every_second() -> None:
+    """R31 (ADR-0038): a long local wait never looks frozen: both steps named, a ticking clock."""
+    source = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+    assert "CHOOSING THE BEST 20 BULLETS, THEN WRITING THE SUMMARY" in source
+    assert "ABOUT A MINUTE" not in source and "about a minute" not in source
+    timer = _function_body(source, "function startNarrativeTimer(")
+    assert "setInterval(tick, 1000)" in timer and "ELAPSED" in timer
+    assert "formatElapsed(" in timer and "setStatus(" in timer
+    assert "clearInterval(narrativeTimer)" in _function_body(source, "function stopNarrativeTimer(")
+    send = _function_body(source, "async function sendNarrative(")
+    assert send.index("startNarrativeTimer(busy)") < send.index("api.generate_narrative(")
+    assert "stopNarrativeTimer()" in send
+
+
+def test_generate_is_off_while_a_request_runs_and_on_again_however_it_ends() -> None:
+    """R13: one request at a time; done, refused, cancelled and failed all re-enable the button."""
+    source = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+    busy = _function_body(source, "function setNarrativeBusy(")
+    assert 'getElementById("btn-generate-narrative").disabled = busy' in busy
+    click = source[source.index('"btn-generate-narrative").addEventListener') :]
+    click = click.split('"btn-send-narrative"')[0]
+    assert "if (narrativeRunning) return;" in click
+    assert click.index("setNarrativeBusy(true)") < click.index("api.preview_narrative(")
+    refused = click[click.index("if (!preview.ok)") : click.index("const request = preview.data")]
+    assert "setNarrativeBusy(false)" in refused  # refused by the bridge
+    send = _function_body(source, "async function sendNarrative(")
+    assert send.index("setNarrativeBusy(true)") < send.index("api.generate_narrative(")
+    assert "finally" in send and "setNarrativeBusy(false)" in send.split("finally", 1)[1]  # done
+    assert "setNarrativeBusy(false)" in _function_body(
+        source, "function hideSendPreview("
+    )  # cancel
+
+
+def test_a_bridge_call_that_throws_shows_a_fixed_failure_and_frees_the_button() -> None:
+    """R13: no stuck status: NARRATIVE FAILED, a fixed message, the timer stopped, the button on."""
+    source = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+    failed = _function_body(source, "function narrativeFailed(")
+    assert "stopNarrativeTimer()" in failed and "hideSendPreview()" in failed  # button on again
+    assert 'setStatus("NARRATIVE FAILED", "critical")' in failed
+    assert "The narrative request failed unexpectedly." in failed
+    # nothing from the exception, the dossier, the posting or the passphrase is shown
+    for word in ("error.message", "jdText", "passphrase"):
+        assert word not in failed
+    # both places that call the bridge catch what it throws
+    for header in ("async function sendNarrative(",):
+        assert "catch (error) {\n    narrativeFailed();" in _function_body(source, header)
+    click = source[source.index('"btn-generate-narrative").addEventListener') :]
+    assert "} catch (error) {\n    narrativeFailed();" in click.split('"btn-send-narrative"')[0]
+    # the Send button goes through sendNarrative, which catches
+    assert (
+        source.count("api.generate_narrative(") == 1 and source.count("api.preview_narrative(") == 1
+    )

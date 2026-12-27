@@ -298,7 +298,7 @@ and asks only for the numbers of the best 20. It uses the three made-up dossiers
 (the holdout, `learning_programs`, has four). Each fixture's `answer_key.json` lists the
 bullets that must be chosen for each posting, picked by meaning alone and written
 before any selection code; its SHA-256 is saved with every result, and a test pins it.
-Nothing it measures is in `questvector/` yet. Like the other script, it talks to
+Its selection code and C's prompts are now the app's own, in `questvector/core/bullet_choice.py` (stage 2, ADR-0038), and the script imports them. Like the other script, it talks to
 loopback Ollama only, reads no workspace and no vault, saves after every run and never
 appends to an existing file. Run it in a plain Terminal with Ollama running.
 
@@ -315,6 +315,30 @@ Options: `--fixtures NAME ...`, `--posting ID ...` (a to d), `--runs N` (default
 only: the baseline and the word match run once per posting), `--out`, `--model`, `--host`
 (loopback only), `--timeout`, `--num-ctx` (default 16384) and `--summarize FILE`.
 Results files are ignored by git (`bullet-choice-*.jsonl`); keep them outside the repo.
+
+**Through the app (`--app-path`).** Stage 2 adds a mode that runs the full path the app
+takes, with the app's own functions (`choose_bullets`, `prepare_narrative`,
+`send_narrative`, `check_narrative`): choose the bullets, then write and check a summary.
+It runs on the same 120-bullet dossiers, because the `combined_claims` dossiers have exactly
+20 bullets and their prompts do not change. It saves every summary and scores none. Each
+saved line holds the commit and the versions, the chosen bullet numbers, the rule that chose
+them (`ai`, or `word_match` with a `reason`), the share of the answer key's must-have bullets
+inside them, the text sent and both prompts, the raw reply, the cleaned summary and the
+flags. The default is 4 runs of each of the 8 postings: 32 summaries, about half an hour (the 27 Dec 2026 run took about 26 minutes, median 49 seconds per summary, on synthetic fixtures: a real dossier of 122 bullets took several minutes per summary in the window), with the
+holdout's 16 in their own file and only counts on the terminal. The pass bar is in backlog
+item 25.
+
+```bash
+# a trial: one posting, one summary (the choice, then the summary)
+uv run python scripts/measure_bullet_choice.py --app-path --fixtures field_service_ops --posting a --runs 1 --out ~/Downloads/bc-app-trial.jsonl
+# the full measurement: 4 runs of every posting, 32 summaries
+uv run python scripts/measure_bullet_choice.py --app-path --out ~/Downloads/bc-app-full.jsonl
+```
+
+`--app-path` also takes `--model`, `--host` (loopback only), `--timeout` and `--tone-style`
+(default `executive-tactical`, as `qv export` sends). It always uses the app's window
+(`OLLAMA_NUM_CTX`), so `--num-ctx` does not apply. A request to a loopback host never goes
+through a proxy (ADR-0038).
 
 **Context size.** Ollama may default to a 4,096-token window. The prompts for C on the
 test fixtures (120 bullets and a posting) measured 2,343 to 2,804 tokens, so a larger
@@ -434,7 +458,7 @@ questvector/
     llm.py               AI provider registry and narrative generation
   data/starter_templates/  the seven bundled mission templates
   desktop/               pywebview app: app.py (Python bridge), web/ (HTML/JS/CSS)
-scripts/                 CI and measuring scripts (check_default_models.py, measure_combined_claims.py)
+scripts/                 CI and measuring scripts (check_default_models.py, measure_bullet_choice.py, measure_combined_claims.py)
 templates/               contributor boilerplate and community/ templates
 tests/                   pytest suite, roughly one file per module
 docs/                    PRD, spec, decisions log, backlog, this guide

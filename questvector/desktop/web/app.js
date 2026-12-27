@@ -314,6 +314,10 @@ function renderNarrativeChecks(data) {
 // Generate Narrative is two steps (ADR-0034). Step 1 asks the bridge for the exact request;
 // a remote one is shown in the confirmation panel and nothing is sent until Send. Step 2 sends
 // the token back, and the bridge rebuilds the request and refuses if it no longer matches.
+// When a local model has to choose the bullets first (ADR-0038), step 1 calls no model and
+// says so; the choice happens once, in step 2, and the choice and the summary together can
+// take several minutes on a local model, so the status counts the elapsed time. A remote
+// provider's bullets come from word match, so they are the same in both steps.
 // The panel is filled with textContent only.
 let pendingNarrative = null;
 
@@ -322,19 +326,76 @@ function hideSendPreview() {
   document.getElementById("send-preview").classList.add("hidden");
   document.getElementById("send-preview-summary").textContent = "";
   document.getElementById("send-preview-text").textContent = "";
-  document.getElementById("btn-generate-narrative").disabled = false;
+  setNarrativeBusy(false);
 }
 
-async function sendNarrative(dir, jdText, passphrase, token) {
-  const api = requireApi();
-  setStatus("CONTACTING LLM", "warning");
-  const response = await api.generate_narrative(dir, jdText, passphrase, token);
-  renderJson("vault-output", response);
-  renderNarrativeChecks(response.ok ? response.data : { removed: [], flags: [] });
-  setStatus(response.ok ? "NARRATIVE GENERATED" : "NARRATIVE FAILED", response.ok ? "success" : "critical");
+// While a narrative request runs the button is off, so a second click can't start another one,
+// and the status counts the elapsed time every second so a long wait never looks frozen.
+// Every way out (done, refused, cancelled, failed) turns the button back on.
+let narrativeRunning = false;
+let narrativeTimer = null;
+
+function setNarrativeBusy(busy) {
+  narrativeRunning = busy;
+  document.getElementById("btn-generate-narrative").disabled = busy;
+}
+
+function formatElapsed(totalSeconds) {
+  const minutes = Math.floor(totalSeconds / 60);
+  return `${minutes}:${String(totalSeconds % 60).padStart(2, "0")}`;
+}
+
+function startNarrativeTimer(label) {
+  stopNarrativeTimer();
+  const started = Date.now();
+  const tick = () => setStatus(
+    `${label}: ${formatElapsed(Math.floor((Date.now() - started) / 1000))} ELAPSED`, "warning");
+  tick();
+  narrativeTimer = setInterval(tick, 1000);
+}
+
+function stopNarrativeTimer() {
+  if (narrativeTimer !== null) {
+    clearInterval(narrativeTimer);
+    narrativeTimer = null;
+  }
+}
+
+// A bridge call that throws instead of answering. The message is fixed: nothing from the
+// dossier, the posting or the passphrase, and not the exception's own text, is shown.
+function narrativeFailed() {
+  stopNarrativeTimer();
+  hideSendPreview();
+  renderJson("vault-output", {
+    ok: false,
+    error: "The narrative request failed unexpectedly. Nothing was exported. Try again.",
+  });
+  renderNarrativeChecks({ removed: [], flags: [] });
+  setStatus("NARRATIVE FAILED", "critical");
+}
+
+async function sendNarrative(dir, jdText, passphrase, token, busy = "CONTACTING LLM") {
+  setNarrativeBusy(true);
+  try {
+    const api = requireApi();
+    startNarrativeTimer(busy);
+    const response = await api.generate_narrative(dir, jdText, passphrase, token);
+    stopNarrativeTimer();
+    document.getElementById("narrative-bullets-note").textContent =
+      response.ok && response.data.bullet_choice ? response.data.bullet_choice.message : "";
+    renderJson("vault-output", response);
+    renderNarrativeChecks(response.ok ? response.data : { removed: [], flags: [] });
+    setStatus(response.ok ? "NARRATIVE GENERATED" : "NARRATIVE FAILED", response.ok ? "success" : "critical");
+  } catch (error) {
+    narrativeFailed();
+  } finally {
+    stopNarrativeTimer();
+    setNarrativeBusy(false);
+  }
 }
 
 document.getElementById("btn-generate-narrative").addEventListener("click", async () => {
+  if (narrativeRunning) return;
   const api = requireApi();
   const dir = currentWorkspaceDir();
   const passphrase = document.getElementById("vault-passphrase").value;
@@ -343,28 +404,37 @@ document.getElementById("btn-generate-narrative").addEventListener("click", asyn
   }
   hideSendPreview();
   document.getElementById("narrative-local-note").textContent = "";
-  const jdText = lastScan.jdText;
-  const preview = await api.preview_narrative(dir, jdText, passphrase);
-  if (!preview.ok) {
-    renderJson("vault-output", preview);
-    renderNarrativeChecks({ removed: [], flags: [] });
-    return setStatus("NARRATIVE FAILED", "critical");
+  document.getElementById("narrative-bullets-note").textContent = "";
+  setNarrativeBusy(true);
+  try {
+    const jdText = lastScan.jdText;
+    const preview = await api.preview_narrative(dir, jdText, passphrase);
+    if (!preview.ok) {
+      renderJson("vault-output", preview);
+      renderNarrativeChecks({ removed: [], flags: [] });
+      setNarrativeBusy(false);
+      return setStatus("NARRATIVE FAILED", "critical");
+    }
+    const request = preview.data;
+    if (!request.remote) {
+      document.getElementById("narrative-local-note").textContent = request.notice;
+      const busy = request.pending_choice
+        ? "CHOOSING THE BEST 20 BULLETS, THEN WRITING THE SUMMARY" : "CONTACTING LLM";
+      return sendNarrative(dir, jdText, passphrase, "", busy);
+    }
+    pendingNarrative = { dir, jdText, token: request.token };
+    document.getElementById("send-preview-summary").textContent =
+      `To: ${request.display_name} (${request.provider}), model ${request.model}, at ${request.destination}. ` +
+      `${request.bullet_choice ? request.bullet_choice.message + " " : ""}` +
+      "The API key is never part of this text.";
+    document.getElementById("send-preview-text").textContent =
+      `--- System prompt ---\n${request.system_prompt}\n\n` +
+      `--- User prompt (dossier excerpts and job description) ---\n${request.user_prompt}`;
+    document.getElementById("send-preview").classList.remove("hidden");
+    setStatus("CONFIRM BEFORE SENDING", "warning");
+  } catch (error) {
+    narrativeFailed();
   }
-  const request = preview.data;
-  if (!request.remote) {
-    document.getElementById("narrative-local-note").textContent = request.notice;
-    return sendNarrative(dir, jdText, passphrase, "");
-  }
-  pendingNarrative = { dir, jdText, token: request.token };
-  document.getElementById("send-preview-summary").textContent =
-    `To: ${request.display_name} (${request.provider}), model ${request.model}, at ${request.destination}. ` +
-    "The API key is never part of this text.";
-  document.getElementById("send-preview-text").textContent =
-    `--- System prompt ---\n${request.system_prompt}\n\n` +
-    `--- User prompt (dossier excerpts and job description) ---\n${request.user_prompt}`;
-  document.getElementById("send-preview").classList.remove("hidden");
-  document.getElementById("btn-generate-narrative").disabled = true;
-  setStatus("CONFIRM BEFORE SENDING", "warning");
 });
 
 document.getElementById("btn-send-narrative").addEventListener("click", async () => {

@@ -55,6 +55,7 @@ from pathlib import Path
 from questvector import __version__
 from questvector.config import CONTACT_FILENAME
 from questvector.core import matcher, templates, workspace
+from questvector.core.bullet_choice import BulletChoice, choose_bullets
 from questvector.core.contact import parse_contact
 from questvector.core.export_check import CheckReport, check_docx
 from questvector.core.exporter import export_bundle, export_resume, resolve_bundle_path
@@ -62,7 +63,6 @@ from questvector.core.guardrails import NarrativeCheck, check_narrative
 from questvector.core.llm import (
     PROVIDERS,
     NarrativeRequest,
-    dossier_context_for_prompt,
     prepare_narrative,
     send_narrative,
 )
@@ -305,6 +305,7 @@ def _cmd_export(args: argparse.Namespace) -> int:
 
     narrative = None
     narrative_check: NarrativeCheck | None = None
+    bullet_choice: BulletChoice | None = None
     if args.narrative:
         if match_result is None:
             raise QuestVectorError("--narrative requires both --target and --template to be set")
@@ -315,7 +316,19 @@ def _cmd_export(args: argparse.Namespace) -> int:
             raise LLMError(
                 "No LLM provider configured yet -- run 'qv vault set-key --provider <name>' first"
             )
-        dossier_context = dossier_context_for_prompt(dossier)
+        # Which bullets are sent is decided first: a local model may be asked, which with the
+        # summary can take several minutes, and the summary request is built from the answer
+        # (ADR-0038).
+        bullet_choice = choose_bullets(
+            dossier,
+            job_description.raw_text,
+            provider=vault_data.llm_provider,
+            model=vault_data.llm_model,
+            host=vault_data.llm_host,
+            timeout=vault_data.llm_timeout,
+            on_start=lambda message: print(f"[QV] {message}", file=sys.stderr, flush=True),
+        )
+        dossier_context = bullet_choice.context
         request, generator = prepare_narrative(
             vault_data.llm_provider,
             api_key=vault_data.api_key_for(vault_data.llm_provider),
@@ -326,6 +339,7 @@ def _cmd_export(args: argparse.Namespace) -> int:
             job_description=job_description.raw_text,
             tone_style=template.tone_style,
         )
+        print(f"[QV] {bullet_choice.message()}", file=sys.stderr)
         _confirm_send(request)
         narrative_check = check_narrative(send_narrative(generator, request), dossier_context)
         narrative = narrative_check.text
@@ -361,6 +375,7 @@ def _cmd_export(args: argparse.Namespace) -> int:
                     "output_path": str(output_path),
                     "style": args.style,
                     "narrative": narrative_check.to_dict() if narrative_check else None,
+                    "bullet_choice": bullet_choice.to_dict() if bullet_choice else None,
                     "notes": list(notes),
                     "pdf_pages": pdf_pages,
                     "check": check.to_dict() if check else None,

@@ -469,7 +469,7 @@ def test_ollama_generator_accepts_http_and_https_hosts(host: str) -> None:
 
 def test_ollama_generator_never_opens_a_url_when_the_host_is_rejected() -> None:
     with (
-        patch("urllib.request.urlopen") as mock_urlopen,
+        patch("urllib.request.OpenerDirector.open") as mock_urlopen,
         pytest.raises(LLMError, match="http:// or https://"),
     ):
         OllamaNarrativeGenerator(model="llama3.1", host="file:///etc/passwd").generate("p")
@@ -483,7 +483,7 @@ def test_ollama_generate_returns_text_from_mocked_server() -> None:
     ).encode("utf-8")
     fake_response.__enter__.return_value = fake_response
 
-    with patch("urllib.request.urlopen", return_value=fake_response) as mock_urlopen:
+    with patch("urllib.request.OpenerDirector.open", return_value=fake_response) as mock_urlopen:
         generator = OllamaNarrativeGenerator(model="llama3.1")
         result = generator.generate("some prompt")
 
@@ -492,7 +492,10 @@ def test_ollama_generate_returns_text_from_mocked_server() -> None:
 
 
 def test_ollama_generate_raises_when_server_unreachable() -> None:
-    with patch("urllib.request.urlopen", side_effect=urllib.error.URLError("connection refused")):
+    with patch(
+        "urllib.request.OpenerDirector.open",
+        side_effect=urllib.error.URLError("connection refused"),
+    ):
         generator = OllamaNarrativeGenerator(model="llama3.1")
         with pytest.raises(LLMError):
             generator.generate("some prompt")
@@ -503,7 +506,7 @@ def test_ollama_generate_raises_on_empty_response_field() -> None:
     fake_response.read.return_value = json.dumps({"response": ""}).encode("utf-8")
     fake_response.__enter__.return_value = fake_response
 
-    with patch("urllib.request.urlopen", return_value=fake_response):
+    with patch("urllib.request.OpenerDirector.open", return_value=fake_response):
         generator = OllamaNarrativeGenerator(model="llama3.1")
         with pytest.raises(LLMError):
             generator.generate("some prompt")
@@ -515,7 +518,7 @@ def test_ollama_generate_rejects_a_non_string_response(value: object) -> None:
     fake_response.read.return_value = json.dumps({"response": value}).encode("utf-8")
     fake_response.__enter__.return_value = fake_response
 
-    with patch("urllib.request.urlopen", return_value=fake_response):
+    with patch("urllib.request.OpenerDirector.open", return_value=fake_response):
         generator = OllamaNarrativeGenerator(model="llama3.1")
         with pytest.raises(LLMError, match="not text") as exc_info:
             generator.generate("some prompt")
@@ -528,7 +531,7 @@ def test_ollama_generate_raises_when_the_response_field_is_missing() -> None:
     fake_response.read.return_value = json.dumps({"done": True}).encode("utf-8")
     fake_response.__enter__.return_value = fake_response
 
-    with patch("urllib.request.urlopen", return_value=fake_response):
+    with patch("urllib.request.OpenerDirector.open", return_value=fake_response):
         generator = OllamaNarrativeGenerator(model="llama3.1")
         with pytest.raises(LLMError, match="empty response"):
             generator.generate("some prompt")
@@ -551,7 +554,7 @@ def _ollama_http_error(code: int, body: bytes) -> urllib.error.HTTPError:
 
 def test_ollama_generate_switches_thinking_off() -> None:
     with patch(
-        "urllib.request.urlopen", return_value=_ollama_response({"response": "ok"})
+        "urllib.request.OpenerDirector.open", return_value=_ollama_response({"response": "ok"})
     ) as mock_urlopen:
         OllamaNarrativeGenerator(model="gemma4").generate("some prompt")
 
@@ -561,7 +564,7 @@ def test_ollama_generate_switches_thinking_off() -> None:
 
 def test_ollama_generate_uses_default_timeout() -> None:
     with patch(
-        "urllib.request.urlopen", return_value=_ollama_response({"response": "ok"})
+        "urllib.request.OpenerDirector.open", return_value=_ollama_response({"response": "ok"})
     ) as mock_urlopen:
         OllamaNarrativeGenerator(model="llama3.1").generate("some prompt")
 
@@ -570,7 +573,7 @@ def test_ollama_generate_uses_default_timeout() -> None:
 
 def test_ollama_generate_passes_custom_timeout_to_urlopen() -> None:
     with patch(
-        "urllib.request.urlopen", return_value=_ollama_response({"response": "ok"})
+        "urllib.request.OpenerDirector.open", return_value=_ollama_response({"response": "ok"})
     ) as mock_urlopen:
         OllamaNarrativeGenerator(model="llama3.1", timeout=42).generate("some prompt")
 
@@ -589,7 +592,7 @@ def test_ollama_generator_rejects_non_positive_timeout(timeout: float) -> None:
     ids=["read-timeout", "connect-timeout"],
 )
 def test_ollama_generate_raises_llm_error_on_timeout(error: Exception) -> None:
-    with patch("urllib.request.urlopen", side_effect=error):
+    with patch("urllib.request.OpenerDirector.open", side_effect=error):
         generator = OllamaNarrativeGenerator(model="llama3.1", timeout=7)
         with pytest.raises(LLMError, match="didn't finish within its 7-second limit") as exc_info:
             generator.generate("some prompt")
@@ -600,7 +603,7 @@ def test_ollama_generate_raises_llm_error_on_timeout(error: Exception) -> None:
 
 def test_ollama_generate_reports_missing_model_on_404() -> None:
     error = _ollama_http_error(404, b'{"error":"model \'gemma4\' not found"}')
-    with patch("urllib.request.urlopen", side_effect=error):
+    with patch("urllib.request.OpenerDirector.open", side_effect=error):
         generator = OllamaNarrativeGenerator(model="gemma4")
         with pytest.raises(LLMError, match="isn't downloaded") as exc_info:
             generator.generate("some prompt")
@@ -612,21 +615,26 @@ def test_ollama_generate_reports_missing_model_on_404() -> None:
 
 def test_ollama_generate_reports_other_http_errors_with_ollama_detail() -> None:
     error = _ollama_http_error(400, b'{"error":"\\"llama3.1\\" does not support thinking"}')
-    with patch("urllib.request.urlopen", side_effect=error):
+    with patch("urllib.request.OpenerDirector.open", side_effect=error):
         generator = OllamaNarrativeGenerator(model="llama3.1")
         with pytest.raises(LLMError, match=r"HTTP 400\): \"llama3.1\" does not support thinking"):
             generator.generate("some prompt")
 
 
 def test_ollama_generate_http_error_without_json_body_uses_reason() -> None:
-    with patch("urllib.request.urlopen", side_effect=_ollama_http_error(500, b"not json")):
+    with patch(
+        "urllib.request.OpenerDirector.open", side_effect=_ollama_http_error(500, b"not json")
+    ):
         generator = OllamaNarrativeGenerator(model="llama3.1")
         with pytest.raises(LLMError, match=r"HTTP 500\): Error"):
             generator.generate("some prompt")
 
 
 def test_ollama_generate_unreachable_server_still_says_is_it_running() -> None:
-    with patch("urllib.request.urlopen", side_effect=urllib.error.URLError("connection refused")):
+    with patch(
+        "urllib.request.OpenerDirector.open",
+        side_effect=urllib.error.URLError("connection refused"),
+    ):
         generator = OllamaNarrativeGenerator(model="llama3.1")
         with pytest.raises(LLMError, match="is it running"):
             generator.generate("some prompt")
@@ -640,7 +648,7 @@ def test_ollama_generate_reports_token_limit_spent_on_thinking() -> None:
         "done_reason": "length",
         "eval_count": 600,
     }
-    with patch("urllib.request.urlopen", return_value=_ollama_response(body)):
+    with patch("urllib.request.OpenerDirector.open", return_value=_ollama_response(body)):
         generator = OllamaNarrativeGenerator(model="gemma4")
         with pytest.raises(LLMError, match="whole 600-token limit reasoning") as exc_info:
             generator.generate("some prompt")
@@ -651,7 +659,7 @@ def test_ollama_generate_reports_token_limit_spent_on_thinking() -> None:
 
 def test_ollama_generate_reports_token_limit_without_thinking() -> None:
     body = {"response": "", "done_reason": "length", "eval_count": 600}
-    with patch("urllib.request.urlopen", return_value=_ollama_response(body)):
+    with patch("urllib.request.OpenerDirector.open", return_value=_ollama_response(body)):
         generator = OllamaNarrativeGenerator(model="llama3.1")
         with pytest.raises(LLMError, match="hit its 600-token limit before writing an answer"):
             generator.generate("some prompt")
@@ -659,7 +667,7 @@ def test_ollama_generate_reports_token_limit_without_thinking() -> None:
 
 def test_ollama_generate_empty_response_no_longer_guesses_model_not_pulled() -> None:
     body = {"response": "", "done_reason": "stop", "eval_count": 0}
-    with patch("urllib.request.urlopen", return_value=_ollama_response(body)):
+    with patch("urllib.request.OpenerDirector.open", return_value=_ollama_response(body)):
         generator = OllamaNarrativeGenerator(model="llama3.1")
         with pytest.raises(LLMError, match="empty response") as exc_info:
             generator.generate("some prompt")
@@ -685,7 +693,7 @@ def test_the_window_is_one_named_constant_of_16384() -> None:
 
 def test_ollama_request_carries_num_ctx_and_num_predict() -> None:
     with patch(
-        "urllib.request.urlopen", return_value=_ollama_response({"response": "ok"})
+        "urllib.request.OpenerDirector.open", return_value=_ollama_response({"response": "ok"})
     ) as mock_urlopen:
         OllamaNarrativeGenerator(model="gemma4").generate("some prompt")
 
@@ -716,12 +724,15 @@ def test_a_prompt_just_under_the_limit_is_sent_and_one_character_more_is_not() -
     fits = "a" * (int(_ROOM * 2.5) - 2)  # with the two newlines, exactly _ROOM tokens
     assert estimate_prompt_tokens(f"\n\n{fits}") == _ROOM
     with patch(
-        "urllib.request.urlopen", return_value=_ollama_response({"response": "ok"})
+        "urllib.request.OpenerDirector.open", return_value=_ollama_response({"response": "ok"})
     ) as mock_urlopen:
         assert OllamaNarrativeGenerator(model="m").generate(fits, system_prompt="") == "ok"
     mock_urlopen.assert_called_once()
 
-    with patch("urllib.request.urlopen") as never, pytest.raises(LLMError, match="too long"):
+    with (
+        patch("urllib.request.OpenerDirector.open") as never,
+        pytest.raises(LLMError, match="too long"),
+    ):
         OllamaNarrativeGenerator(model="m").generate(fits + "a", system_prompt="")
     never.assert_not_called()
 
@@ -729,7 +740,7 @@ def test_a_prompt_just_under_the_limit_is_sent_and_one_character_more_is_not() -
 def test_the_generator_refuses_a_prompt_that_cannot_fit_and_sends_nothing() -> None:
     long_prompt = f"{_MARKER} " + "word " * 20000
     with (
-        patch("urllib.request.urlopen") as mock_urlopen,
+        patch("urllib.request.OpenerDirector.open") as mock_urlopen,
         pytest.raises(LLMError, match="job posting is too long") as exc_info,
     ):
         OllamaNarrativeGenerator(model="m").generate(long_prompt)
@@ -745,7 +756,7 @@ def test_the_generator_refuses_a_prompt_that_cannot_fit_and_sends_nothing() -> N
 
 def test_prepare_narrative_refuses_a_posting_that_cannot_fit_before_any_preview() -> None:
     with (
-        patch("urllib.request.urlopen") as mock_urlopen,
+        patch("urllib.request.OpenerDirector.open") as mock_urlopen,
         pytest.raises(LLMError, match="job posting is too long") as exc_info,
     ):
         prepare_narrative(
@@ -795,7 +806,10 @@ def test_the_prepare_time_check_and_the_generator_use_the_same_function() -> Non
         prompt = "a" * size
         with pytest.raises(LLMError) as prepared:
             check_prompt_fits("", prompt)
-        with patch("urllib.request.urlopen") as mock_urlopen, pytest.raises(LLMError) as generated:
+        with (
+            patch("urllib.request.OpenerDirector.open") as mock_urlopen,
+            pytest.raises(LLMError) as generated,
+        ):
             OllamaNarrativeGenerator(model="m").generate(prompt, system_prompt="")
         mock_urlopen.assert_not_called()
         assert str(prepared.value) == str(generated.value)
@@ -803,7 +817,7 @@ def test_the_prepare_time_check_and_the_generator_use_the_same_function() -> Non
 
 def test_ollamas_own_refusal_of_a_long_prompt_is_explained_with_what_to_do() -> None:
     with (
-        patch("urllib.request.urlopen", side_effect=ollama_context_refusal()),
+        patch("urllib.request.OpenerDirector.open", side_effect=ollama_context_refusal()),
         pytest.raises(LLMError, match="longer than the context length available") as exc_info,
     ):
         OllamaNarrativeGenerator(model="m").generate("some prompt")
@@ -819,7 +833,7 @@ def test_ollamas_own_refusal_of_a_long_prompt_is_explained_with_what_to_do() -> 
 def test_ollamas_refusal_is_explained_when_it_comes_back_in_the_reply_body() -> None:
     body = {"error": OLLAMA_CONTEXT_ERROR}
     with (
-        patch("urllib.request.urlopen", return_value=_ollama_response(body)),
+        patch("urllib.request.OpenerDirector.open", return_value=_ollama_response(body)),
         pytest.raises(LLMError, match="export without the AI summary"),
     ):
         OllamaNarrativeGenerator(model="m").generate("some prompt")
@@ -828,7 +842,7 @@ def test_ollamas_refusal_is_explained_when_it_comes_back_in_the_reply_body() -> 
 def test_other_ollama_errors_keep_their_own_message() -> None:
     error = _ollama_http_error(500, b'{"error":"something else broke"}')
     with (
-        patch("urllib.request.urlopen", side_effect=error),
+        patch("urllib.request.OpenerDirector.open", side_effect=error),
         pytest.raises(LLMError, match=r"HTTP 500\): something else broke"),
     ):
         OllamaNarrativeGenerator(model="m").generate("some prompt")
@@ -899,7 +913,7 @@ def test_create_narrative_generator_dispatches_to_ollama_without_api_key() -> No
 def test_create_narrative_generator_passes_timeout_to_ollama() -> None:
     generator = create_narrative_generator("ollama", model="llama3.1", timeout=45)
     with patch(
-        "urllib.request.urlopen", return_value=_ollama_response({"response": "ok"})
+        "urllib.request.OpenerDirector.open", return_value=_ollama_response({"response": "ok"})
     ) as mock_urlopen:
         generator.generate("some prompt")
 
@@ -1096,7 +1110,7 @@ def test_token_changes_with_every_part_of_the_request() -> None:
 
 def test_prepare_narrative_sends_nothing() -> None:
     """R13: preparing a request builds the generator but makes no call."""
-    with patch("urllib.request.urlopen") as mock_urlopen:
+    with patch("urllib.request.OpenerDirector.open") as mock_urlopen:
         _prepare("ollama", model="m", host="http://192.0.2.1:11434")
 
     mock_urlopen.assert_not_called()
@@ -1125,7 +1139,7 @@ def test_previewed_text_is_the_text_ollama_sends() -> None:
     request, generator = _prepare("ollama", model="m", host="http://192.0.2.1:11434")
 
     with patch(
-        "urllib.request.urlopen", return_value=_ollama_response({"response": "ok"})
+        "urllib.request.OpenerDirector.open", return_value=_ollama_response({"response": "ok"})
     ) as mock_urlopen:
         send_narrative(generator, request)
 
@@ -1193,7 +1207,7 @@ def test_previewed_text_is_the_text_gemini_sends() -> None:
 def test_generators_still_default_to_the_built_in_system_prompt() -> None:
     """A direct ``generate(prompt)`` call (the live tests) sends the built-in system prompt."""
     with patch(
-        "urllib.request.urlopen", return_value=_ollama_response({"response": "ok"})
+        "urllib.request.OpenerDirector.open", return_value=_ollama_response({"response": "ok"})
     ) as mock_urlopen:
         OllamaNarrativeGenerator(model="m").generate("the prompt")
 

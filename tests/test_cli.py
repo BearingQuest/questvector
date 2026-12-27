@@ -4,9 +4,11 @@
 # The en dash is part of the resume date range under test.
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import shutil
+import urllib.error
 from datetime import date
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -19,6 +21,7 @@ from confirm_send import (
     ollama_context_refusal,
 )
 from export_text import docx_text, pdf_text
+from ollama_fake import FakeOllama
 
 from questvector import __version__, cli
 from questvector.core import vault
@@ -1239,7 +1242,7 @@ def test_ollama_on_another_host_is_remote_and_asks_first(
     workspace_dir, jd_path = _narrative_workspace(tmp_path, monkeypatch, capsys, _OLLAMA_LAN)
     answer_confirmation(monkeypatch, "n\n")
 
-    with patch("urllib.request.urlopen") as mock_urlopen:
+    with patch("urllib.request.OpenerDirector.open") as mock_urlopen:
         exit_code = cli.main(_narrative_args(workspace_dir, jd_path))
 
     err = capsys.readouterr().err
@@ -1256,7 +1259,7 @@ def test_ollama_on_another_host_sends_after_a_yes(
     workspace_dir, jd_path = _narrative_workspace(tmp_path, monkeypatch, capsys, _OLLAMA_LAN)
     answer_confirmation(monkeypatch)
 
-    with patch("urllib.request.urlopen", return_value=_ollama_ok()) as mock_urlopen:
+    with patch("urllib.request.OpenerDirector.open", return_value=_ollama_ok()) as mock_urlopen:
         exit_code = cli.main(_narrative_args(workspace_dir, jd_path))
 
     assert exit_code == 0
@@ -1270,7 +1273,7 @@ def test_loopback_ollama_sends_without_asking_and_says_so(
     workspace_dir, jd_path = _narrative_workspace(tmp_path, monkeypatch, capsys, _OLLAMA_LOOPBACK)
     answer_confirmation(monkeypatch, "", tty=False)
 
-    with patch("urllib.request.urlopen", return_value=_ollama_ok()) as mock_urlopen:
+    with patch("urllib.request.OpenerDirector.open", return_value=_ollama_ok()) as mock_urlopen:
         exit_code = cli.main(_narrative_args(workspace_dir, jd_path))
 
     err = capsys.readouterr().err
@@ -1292,7 +1295,7 @@ def test_a_posting_too_long_for_ollama_is_refused_before_the_question_and_writes
         jd_path.write_text("AWS Terraform ZEBRA-MARKER-7731 " + "word " * 20000, encoding="utf-8")
         answer_confirmation(monkeypatch, "y\n")
 
-        with patch("urllib.request.urlopen") as mock_urlopen:
+        with patch("urllib.request.OpenerDirector.open") as mock_urlopen:
             exit_code = cli.main(_narrative_args(workspace_dir, jd_path))
 
         err = capsys.readouterr().err
@@ -1313,7 +1316,7 @@ def test_an_export_without_narrative_ignores_the_window(
     workspace_dir, jd_path = _narrative_workspace(tmp_path, monkeypatch, capsys, _OLLAMA_LOOPBACK)
     jd_path.write_text("AWS Terraform " + "word " * 20000, encoding="utf-8")
 
-    with patch("urllib.request.urlopen") as mock_urlopen:
+    with patch("urllib.request.OpenerDirector.open") as mock_urlopen:
         exit_code = cli.main(_narrative_args(workspace_dir, jd_path)[:-1])
 
     assert exit_code == 0
@@ -1329,7 +1332,7 @@ def test_ollamas_own_refusal_of_a_long_prompt_is_shown_clearly(
     answer_confirmation(monkeypatch, "", tty=False)
     refusal = ollama_context_refusal()
 
-    with patch("urllib.request.urlopen", side_effect=refusal):
+    with patch("urllib.request.OpenerDirector.open", side_effect=refusal):
         exit_code = cli.main(_narrative_args(workspace_dir, jd_path))
 
     err = capsys.readouterr().err
@@ -1338,3 +1341,205 @@ def test_ollamas_own_refusal_of_a_long_prompt_is_shown_clearly(
     assert OLLAMA_CONTEXT_ERROR in err
     assert "export without the AI summary" in err
     assert not list((workspace_dir / "bundles").glob("*"))
+
+
+# --- R31: which bullets are sent (ADR-0038) ----------------------------------------------------
+
+# 30 bullets: 25 about nothing in the posting, then five that echo it ("AWS Terraform").
+_LONG = (
+    "## Cloud\n"
+    + "".join(f"- Managed unrelated duty number {n:02d}\n" for n in range(1, 26))
+    + "".join(f"- Ran AWS Terraform platform number {n}\n" for n in range(26, 31))
+)
+
+
+def _long_workspace(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    data: vault.VaultData,
+) -> tuple[Path, Path]:
+    workspace_dir, jd_path = _narrative_workspace(tmp_path, monkeypatch, capsys, data)
+    (workspace_dir / "Capabilities.md").write_text(_LONG, encoding="utf-8")
+    return workspace_dir, jd_path
+
+
+def _chosen_numbers(first: int, last: int) -> str:
+    return ", ".join(str(n) for n in range(first, last + 1))
+
+
+def test_local_ollama_with_a_long_dossier_chooses_first_and_summarizes_those_bullets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """R31: the model picks 11 to 30; the summary prompt and the output check use exactly those."""
+    workspace_dir, jd_path = _long_workspace(tmp_path, monkeypatch, capsys, _OLLAMA_LOOPBACK)
+    answer_confirmation(monkeypatch, "", tty=False)
+    told: list[str] = []
+    fake = FakeOllama(choice=_chosen_numbers(11, 30), summary="I ran AWS Terraform.")
+    fake.on_request = lambda kind: told.append(f"{kind}|{capsys.readouterr().err}")
+    fake.install(monkeypatch)
+    checked: list[str] = []
+    real_check = cli.check_narrative
+    monkeypatch.setattr(
+        cli, "check_narrative", lambda raw, sent: (checked.append(sent), real_check(raw, sent))[1]
+    )
+
+    exit_code = cli.main(_narrative_args(workspace_dir, jd_path))
+
+    err = "".join(item.split("|", 1)[1] for item in told) + capsys.readouterr().err
+    assert exit_code == 0
+    assert [request["kind"] for request in fake.requests] == ["choice", "summary"]
+    prompt = fake.requests[1]["payload"]["prompt"]
+    wanted = [f"Managed unrelated duty number {n:02d}" for n in range(11, 26)] + [
+        f"Ran AWS Terraform platform number {n}" for n in range(26, 31)
+    ]
+    assert all(text in prompt for text in wanted)
+    assert "duty number 10" not in prompt and "duty number 01" not in prompt
+    assert checked == ["\n".join(wanted)]
+    # The wait is announced before the first request is sent, and the rule is said afterwards.
+    assert told[0].startswith("choice|") and "several minutes" in told[0]
+    assert told[1].startswith("summary|") and "chosen by the local AI model" in told[1]
+    assert err.index("several minutes") < err.index("chosen by the local AI model")
+
+
+def test_the_json_names_the_rule_and_lists_the_chosen_bullet_numbers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """R31: qv export --json carries bullet_choice, and stdout is still one JSON object."""
+    workspace_dir, jd_path = _long_workspace(tmp_path, monkeypatch, capsys, _OLLAMA_LOOPBACK)
+    answer_confirmation(monkeypatch, "", tty=False)
+    FakeOllama(choice="11, 12, 13").install(monkeypatch)
+
+    exit_code = cli.main(_narrative_args(workspace_dir, jd_path, "--json"))
+
+    captured = capsys.readouterr()
+    payload = json.loads(captured.out)
+    assert exit_code == 0
+    chosen = payload["bullet_choice"]
+    assert chosen["rule"] == "ai" and chosen["total"] == 30
+    assert chosen["word_match_places"] == 17 and chosen["reason"] == "too_few_numbers"
+    assert len(chosen["chosen"]) == 20 and {11, 12, 13} <= set(chosen["chosen"])
+    assert chosen["chosen"] == sorted(chosen["chosen"])
+    assert "Word match filled 17 places" in captured.err
+
+
+def test_a_remote_provider_gets_word_match_and_the_rule_is_shown_before_the_question(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """R31, R13: 20 bullets by word match, the same ones in the preview and the request."""
+    workspace_dir, jd_path = _long_workspace(tmp_path, monkeypatch, capsys, _ANTHROPIC)
+    answer_confirmation(monkeypatch)
+    fake = FakeOllama().install(monkeypatch)
+
+    with patch("questvector.core.llm.AnthropicNarrativeGenerator") as generator_cls:
+        generator_cls.return_value.generate.return_value = "I ran AWS."
+        exit_code = cli.main(_narrative_args(workspace_dir, jd_path, "--json"))
+
+    captured = capsys.readouterr()
+    sent = generator_cls.return_value.generate.call_args.args[0]
+    assert exit_code == 0
+    assert fake.requests == []
+    assert all(f"Ran AWS Terraform platform number {n}" in sent for n in range(26, 31))
+    assert sent.count("[E") == 40 or sent.count("[E1]") == 1  # labelled excerpts, once each
+    assert "[E20]" in sent and "[E21]" not in sent
+    assert sent in captured.err  # what the preview showed is what was sent
+    assert "chosen by word match" in captured.err
+    assert captured.err.index("chosen by word match") < captured.err.index("Nothing has been sent")
+    chosen = json.loads(captured.out)["bullet_choice"]
+    assert chosen["rule"] == "word_match" and chosen["reason"] == "remote"
+    assert chosen["word_match_places"] == 20 and len(chosen["chosen"]) == 20
+
+
+def test_which_rule_chose_never_reaches_the_exported_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """R31: the message is for the user; the file holds the summary and nothing about the choice."""
+    workspace_dir, jd_path = _long_workspace(tmp_path, monkeypatch, capsys, _OLLAMA_LOOPBACK)
+    answer_confirmation(monkeypatch, "", tty=False)
+    FakeOllama(choice=_chosen_numbers(11, 30), summary="I ran AWS Terraform.").install(monkeypatch)
+    args = _narrative_args(workspace_dir, jd_path)
+    args[args.index("pdf")] = "docx"
+
+    exit_code = cli.main(args)
+
+    text = docx_text(workspace_dir / "bundles" / "out.docx")
+    assert exit_code == 0 and "I ran AWS Terraform." in text
+    for phrase in ("chosen by", "word match", "local AI model", "capability bullets"):
+        assert phrase not in text
+
+
+@pytest.mark.parametrize(
+    ("failure", "message"),
+    [
+        (urllib.error.URLError("refused"), "Could not reach the local Ollama server"),
+        (TimeoutError("slow"), "didn't finish within"),
+    ],
+)
+def test_a_local_model_that_cannot_answer_the_choice_stops_the_export_and_writes_no_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    failure: BaseException,
+    message: str,
+) -> None:
+    """R31: the summary would fail the same way, so no second wait: today's error, no file."""
+    workspace_dir, jd_path = _long_workspace(tmp_path, monkeypatch, capsys, _OLLAMA_LOOPBACK)
+    answer_confirmation(monkeypatch, "", tty=False)
+    fake = FakeOllama(choice=failure).install(monkeypatch)
+
+    exit_code = cli.main(_narrative_args(workspace_dir, jd_path))
+
+    err = capsys.readouterr().err
+    assert exit_code == 1
+    assert message in err
+    assert [request["kind"] for request in fake.requests] == ["choice"]
+    assert not (workspace_dir / "bundles" / "out.pdf").exists()
+
+
+def test_a_short_dossier_says_all_its_bullets_are_sent_and_makes_no_first_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """R31: 20 bullets or fewer: nothing to choose, the summary request is as before."""
+    workspace_dir, jd_path = _narrative_workspace(tmp_path, monkeypatch, capsys, _OLLAMA_LOOPBACK)
+    answer_confirmation(monkeypatch, "", tty=False)
+    fake = FakeOllama(summary="I ran AWS.").install(monkeypatch)
+
+    exit_code = cli.main(_narrative_args(workspace_dir, jd_path, "--json"))
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert [request["kind"] for request in fake.requests] == ["summary"]
+    assert "All 1 capability bullet is sent" in captured.err
+    assert json.loads(captured.out)["bullet_choice"]["rule"] == "all"
+
+
+_LOST = [ConnectionResetError("reset by peer"), http.client.IncompleteRead(b"par")]
+
+
+@pytest.mark.parametrize("failure", _LOST)
+@pytest.mark.parametrize("step", ["choice", "summary"])
+def test_a_connection_lost_while_a_reply_is_read_stops_with_a_clear_error_and_no_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    failure: BaseException,
+    step: str,
+) -> None:
+    """R31: no word-match fallback and no file; the error is an LLMError, not a traceback."""
+    workspace_dir, jd_path = _long_workspace(tmp_path, monkeypatch, capsys, _OLLAMA_LOOPBACK)
+    answer_confirmation(monkeypatch, "", tty=False)
+    if step == "choice":
+        fake = FakeOllama(choice=failure)
+    else:
+        fake = FakeOllama(choice=_chosen_numbers(11, 30), summary=failure)  # type: ignore[arg-type]
+    fake.install(monkeypatch)
+
+    exit_code = cli.main(_narrative_args(workspace_dir, jd_path))
+
+    err = capsys.readouterr().err
+    assert exit_code == 1
+    assert "was lost while its reply was being read" in err
+    assert [request["kind"] for request in fake.requests] == (
+        ["choice"] if step == "choice" else ["choice", "summary"]
+    )
+    assert not (workspace_dir / "bundles" / "out.pdf").exists()
