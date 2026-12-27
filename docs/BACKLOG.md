@@ -901,8 +901,33 @@ the output check show which rule chose the bullets. Not built in the stage 1
 pull request. Stage 2 should follow item 26, because C's first request sends
 every bullet and needs an explicit context window.
 
-After stage 2: the ADR-0036 measurements and the comparison test run again, and
-PRD R31 moves from Planned to Built. Until then R31 stays Planned.
+**Stage 2 built (27 Dec 2026, [ADR-0038](decisions/0038-choose-the-bullets-sent.md)).
+Retests open.** `questvector/core/bullet_choice.py` holds the stage 1 selection
+code and C's two prompts unchanged (`selection_version` `bfda9c224bae`,
+`prompt_version` `3d1aea68323c`, pinned by a test). A dossier of 20 bullets or
+fewer is sent whole, as before. A longer one has 20 chosen: by the local model
+(C, with word match filling any gap and as the fallback) when the host is a
+loopback Ollama, by word match only for every remote provider, so no more than 20
+bullets leave the Mac. `qv export` and the desktop window call the same function,
+and both say which rule chose. The same change stops Ollama requests to a loopback
+host from going through a proxy (ADR-0038).
+
+**Pass bar for the stage 2 measurement.** Written on 27 Dec 2026, before any run
+of it. Run `scripts/measure_bullet_choice.py --app-path` (the full path: choose,
+then summarize, on the 120-bullet dossiers in `tests/fixtures/bullet_choice`) for
+4 runs of each of its 8 postings: 32 summaries. The bar is:
+- at most 1 of the 32 has a joined-fact error, and
+- at least 30 of the 32 cover the posting's main subject as written in that
+  posting's answer key (`subject`).
+
+Scoring happens outside the session that builds this, and the bar is not changed
+after a result is seen. The ADR-0036 measurement on `tests/fixtures/combined_claims`
+is not rerun for this: those dossiers have exactly 20 bullets, so their prompts do
+not change.
+
+After stage 2: that measurement meets the bar and the comparison test passes
+again, and PRD R31 moves from Partly built to Built. Until then it stays Partly
+built.
 
 ## 26. Give Ollama a context window and refuse a prompt that won't fit
 ✅ Done 26 Dec 2026 ([ADR-0037](decisions/0037-ollama-context-window.md)). Found

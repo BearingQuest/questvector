@@ -4,7 +4,7 @@
 |---|---|
 | Product | QuestVector: the Python desktop build (`qv` CLI and desktop app), and the planned browser app ([ADR-0016](decisions/0016-browser-app-static-pages.md)) |
 | Owner | Dusten Harrison |
-| Version | 0.6 — 26 Dec 2026 (R14 adds the local Ollama context window and the refusal of a prompt that won't fit, backlog item 26, ADR-0037); 0.5 — 26 Dec 2026 (records the comparison test rerun that passed: R14 is Built; section 7 condition 1 says item 22 and the rerun are done and adds backlog item 25; new R31, Planned, for sending the bullets that match the job); 0.4 — 23 Dec 2026 (records the owner's review: DOCX is the default export (R8); mobile browsers are not planned (G8); R4 points to the matcher and its ADRs; the backlog references in R5 and R19 are corrected; R14 is Partly built, with a planned check for combined claims (backlog item 22); the ATS rules stay fixed (R9, backlog item 24); new R30 records how releases work; section 6 Portability and Accessibility and the first-release conditions in section 7 are updated (backlog items 22 to 24)); 0.3 — 23 Dec 2026 (marks R9 and R10 (ADR-0032), R13 (ADR-0034), R14 (ADR-0032), R20 (ADR-0011, ADR-0021, ADR-0022) and R29 (ADR-0031) Built; R4's rules follow ADR-0027 and ADR-0033; R15 records the Anthropic live run (backlog item 8); section 6 Testability and three section 8 questions record their answers); 0.2 — 28 Oct 2026 (adds the browser app); 0.1 — 15 Oct 2026 (first PRD, written after the 1.0.0 build) |
+| Version | 0.7 — 27 Dec 2026 (R31 is Partly built: the bullet choice is in the app (backlog item 25 stage 2, ADR-0038), and its 32-summary measurement and the comparison test are still to pass; R13 says what a local first request sends and that a loopback Ollama request never goes through a proxy); 0.6 — 26 Dec 2026 (R14 adds the local Ollama context window and the refusal of a prompt that won't fit, backlog item 26, ADR-0037); 0.5 — 26 Dec 2026 (records the comparison test rerun that passed: R14 is Built; section 7 condition 1 says item 22 and the rerun are done and adds backlog item 25; new R31, Planned, for sending the bullets that match the job); 0.4 — 23 Dec 2026 (records the owner's review: DOCX is the default export (R8); mobile browsers are not planned (G8); R4 points to the matcher and its ADRs; the backlog references in R5 and R19 are corrected; R14 is Partly built, with a planned check for combined claims (backlog item 22); the ATS rules stay fixed (R9, backlog item 24); new R30 records how releases work; section 6 Portability and Accessibility and the first-release conditions in section 7 are updated (backlog items 22 to 24)); 0.3 — 23 Dec 2026 (marks R9 and R10 (ADR-0032), R13 (ADR-0034), R14 (ADR-0032), R20 (ADR-0011, ADR-0021, ADR-0022) and R29 (ADR-0031) Built; R4's rules follow ADR-0027 and ADR-0033; R15 records the Anthropic live run (backlog item 8); section 6 Testability and three section 8 questions record their answers); 0.2 — 28 Oct 2026 (adds the browser app); 0.1 — 15 Oct 2026 (first PRD, written after the 1.0.0 build) |
 | Status | Owner reviewed 23 Dec 2026 (version 0.4): sections 1 to 4 read in full; sections 5 to 8 reviewed through a list of findings and the owner's decisions on them. Version 0.5 was edited on 26 Dec 2026 to record the rerun; the owner has not reviewed it in full |
 | Build path | AI-directed. Requirements came from a Google Gemini brainstorming session; Claude built 1.0.0 from them. Changes go through a branch and pull request with CI checks; the owner approves every merge. |
 | Cost constraint | $0 beyond the owner's Claude subscription: no paid APIs, no paid hosting (the browser app's static GitHub Pages site is free for a public repository) |
@@ -286,6 +286,12 @@ Acceptance criteria use EARS-style phrasing.
   the desktop shows the text in a panel with Send and Cancel and sends only
   what matches the previewed content. A loopback Ollama host needs no
   confirmation.
+- A remote provider SHALL receive no more than 20 capability bullets, chosen by
+  word match (R31, ADR-0038), and the preview shows those 20. When a dossier has
+  more than 20 bullets and the provider is a loopback Ollama, a first request
+  sends every numbered bullet and the posting to that local model only, to
+  choose the 20; the window says so, and no request to a loopback host goes
+  through a proxy.
 
 **R14 — Accuracy guardrails.** **Built.**
 - The narrative prompt SHALL instruct the model to output one first-person
@@ -349,17 +355,26 @@ Acceptance criteria use EARS-style phrasing.
   5 Nov 2026.
 - Planned: a live run against Gemini on Google AI Studio's free tier.
 
-**R31 — Send the bullets that match the job.** **Planned** (backlog item 25,
-decided 26 Dec 2026; before the first full release).
-- The system SHALL choose the capability bullets sent for a narrative by how
-  well they match the job posting, not by their order in the file. Today it
-  sends the first 20 in file order (`dossier_context_for_prompt`).
+**R31 — Send the bullets that match the job.** **Partly built** (backlog item 25,
+decided 26 Dec 2026, built 27 Dec 2026 in [ADR-0038](decisions/0038-choose-the-bullets-sent.md);
+the measurement and the comparison test are still to pass; before the first full release).
+- The system SHALL send a dossier of 20 capability bullets or fewer whole, in file order, and
+  SHALL choose 20 by how well they match the job posting, not by their order in the file, for
+  a longer one. The chosen bullets are sent in file order. **Built.**
+- WHEN the provider is a local Ollama (loopback host), THEN a first request sends every
+  numbered bullet and the posting and the model returns only numbers; word match fills any
+  gap and is the fallback. For every remote provider, including Ollama on another machine,
+  word match alone chooses, so no more than 20 bullets leave the machine. **Built.**
 - The text sent SHALL be exactly the text the preview shows (R13) and the text
-  the output check compares against (R14).
-- Chronology, Impact and `Contact.md` SHALL never be sent.
+  the output check compares against (R14). A local preview calls no model and shows
+  only the request that is sent first. **Built.**
+- The user SHALL be told which rule chose the bullets (the CLI, `qv export --json` and the
+  window), never in the exported file. **Built.**
+- Chronology, Impact and `Contact.md` SHALL never be sent. **Built.**
 - WHEN the selection changes, THEN the ADR-0036 measurements and the
   comparison test SHALL be run again, and pass, before the change is called
-  done.
+  done. **Planned:** the pass bar for the 32-summary measurement
+  (`scripts/measure_bullet_choice.py --app-path`) is in backlog item 25.
 
 ### 5.6 Vault
 
@@ -529,7 +544,8 @@ phase f).
    (`docs/validation/2026-12-comparison.md`) passes all four criteria (C1 to
    C4): both done, 26 Dec 2026
    (`docs/validation/2026-12-comparison-rerun.md`). Backlog item 25 (R31)
-   must also be built, and the comparison test must pass again after it.
+   must also pass: stage 2 is built (27 Dec 2026, ADR-0038); its 32-summary
+   measurement and the comparison test must still pass.
    Deferred past the first full release (decided 23 Dec 2026):
    - R19, interface testing (backlog items 6 and 15).
    - The Gemini live run in R15.

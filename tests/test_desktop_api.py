@@ -8,13 +8,16 @@ window, or display server is created or required.
 # The en dash is part of the resume date range under test.
 from __future__ import annotations
 
+import http.client
 import json
+import urllib.error
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 from confirm_send import OLLAMA_CONTEXT_ERROR, generate_confirmed, ollama_context_refusal
 from export_text import pdf_text
+from ollama_fake import FakeOllama
 
 from questvector import cli
 from questvector.core import vault
@@ -274,7 +277,9 @@ def test_generate_narrative_ollama_timeout_returns_error_instead_of_raising(tmp_
         vault.VaultData(llm_provider="ollama", llm_model="llama3.1", llm_timeout=5.0),
     )
 
-    with patch("urllib.request.urlopen", side_effect=TimeoutError("timed out")) as mock_urlopen:
+    with patch(
+        "urllib.request.OpenerDirector.open", side_effect=TimeoutError("timed out")
+    ) as mock_urlopen:
         response = api.generate_narrative(str(workspace_dir), "some jd text", "pass")
 
     assert response["ok"] is False
@@ -638,7 +643,7 @@ def test_loopback_ollama_needs_no_token_and_the_window_is_told(tmp_path: Path) -
     )
     api = Api()
 
-    with patch("urllib.request.urlopen", return_value=_ollama_ok()) as mock_urlopen:
+    with patch("urllib.request.OpenerDirector.open", return_value=_ollama_ok()) as mock_urlopen:
         preview = api.preview_narrative(str(workspace_dir), _JD, "pass")
         mock_urlopen.assert_not_called()  # step 1 never sends
         response = api.generate_narrative(str(workspace_dir), _JD, "pass")
@@ -658,7 +663,7 @@ def test_ollama_on_another_host_is_remote_in_the_window_too(tmp_path: Path) -> N
     )
     api = Api()
 
-    with patch("urllib.request.urlopen", return_value=_ollama_ok()) as mock_urlopen:
+    with patch("urllib.request.OpenerDirector.open", return_value=_ollama_ok()) as mock_urlopen:
         preview = api.preview_narrative(str(workspace_dir), _JD, "pass")
         refused = api.generate_narrative(str(workspace_dir), _JD, "pass", "")
         mock_urlopen.assert_not_called()
@@ -682,7 +687,7 @@ def test_a_posting_too_long_for_ollama_is_refused_in_both_steps_and_sends_nothin
     long_jd = "ZEBRA-MARKER-7731 " + "word " * 20000
     api = Api()
 
-    with patch("urllib.request.urlopen") as mock_urlopen:
+    with patch("urllib.request.OpenerDirector.open") as mock_urlopen:
         preview = api.preview_narrative(str(workspace_dir), long_jd, "pass")
         generated = api.generate_narrative(str(workspace_dir), long_jd, "pass")
 
@@ -700,7 +705,7 @@ def test_a_normal_posting_still_previews_and_sends_for_local_ollama(tmp_path: Pa
     )
     api = Api()
 
-    with patch("urllib.request.urlopen", return_value=_ollama_ok()) as mock_urlopen:
+    with patch("urllib.request.OpenerDirector.open", return_value=_ollama_ok()) as mock_urlopen:
         preview = api.preview_narrative(str(workspace_dir), _JD, "pass")
         generated = api.generate_narrative(str(workspace_dir), _JD, "pass")
 
@@ -717,10 +722,213 @@ def test_ollamas_own_refusal_of_a_long_prompt_reaches_the_window(tmp_path: Path)
     )
     refusal = ollama_context_refusal()
 
-    with patch("urllib.request.urlopen", side_effect=refusal):
+    with patch("urllib.request.OpenerDirector.open", side_effect=refusal):
         response = Api().generate_narrative(str(workspace_dir), _JD, "pass")
 
     assert response["ok"] is False
     assert "Ollama refused the request" in response["error"]
     assert OLLAMA_CONTEXT_ERROR in response["error"]
     assert "export without the AI summary" in response["error"]
+
+
+# --- R31: which bullets are sent (ADR-0038) ----------------------------------------------------
+
+# 30 bullets: 25 about nothing in the posting, then five that echo it ("AWS Terraform").
+_LONG = (
+    "## Cloud\n"
+    + "".join(f"- Managed unrelated duty number {n:02d}\n" for n in range(1, 26))
+    + "".join(f"- Ran AWS Terraform platform number {n}\n" for n in range(26, 31))
+)
+
+
+def _long_workspace(tmp_path: Path, data: vault.VaultData) -> Path:
+    workspace_dir = _workspace_with_vault(tmp_path, data)
+    (workspace_dir / "Capabilities.md").write_text(_LONG, encoding="utf-8")
+    return workspace_dir
+
+
+_LOCAL = vault.VaultData(llm_provider="ollama", llm_model="m")
+
+
+def test_a_local_preview_calls_no_model_and_shows_only_the_request_that_will_go_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R31, R13: the window never shows a summary prompt that is not the one that will be sent."""
+    workspace_dir = _long_workspace(tmp_path, _LOCAL)
+    fake = FakeOllama(choice="11, 12", summary="I ran AWS.").install(monkeypatch)
+    api = Api()
+
+    preview = api.preview_narrative(str(workspace_dir), _JD, "pass")
+
+    assert fake.requests == []  # the preview calls no model
+    shown = preview["data"]
+    assert shown["pending_choice"] is True and shown["bullet_choice"] is None
+    assert shown["remote"] is False and shown["token"] == ""
+    assert "about a minute" in shown["notice"] and "30 capability bullets" in shown["notice"]
+    assert "Dossier excerpts:" not in shown["user_prompt"]  # not the summary prompt
+    assert "\n30. Ran AWS Terraform platform number 30" in shown["user_prompt"]
+
+    generated = api.generate_narrative(str(workspace_dir), _JD, "pass")
+
+    first, second = fake.requests
+    assert first["kind"] == "choice" and second["kind"] == "summary"
+    # what the preview showed is exactly what went first
+    assert first["payload"]["prompt"] == f"{shown['system_prompt']}\n\n{shown['user_prompt']}"
+    assert generated["ok"] is True
+    chosen = generated["data"]["bullet_choice"]
+    assert chosen["rule"] == "ai" and chosen["word_match_places"] == 18
+    assert chosen["reason"] == "too_few_numbers" and len(chosen["chosen"]) == 20
+    assert "chosen by the local AI model" in chosen["message"]
+
+
+def test_the_check_and_the_summary_request_use_exactly_the_chosen_bullets_in_the_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R31, R14: the text sent, the text shown and the text checked are one string."""
+    from questvector.desktop import app as desktop_app
+
+    workspace_dir = _long_workspace(tmp_path, _LOCAL)
+    numbers = ", ".join(str(n) for n in range(11, 31))
+    fake = FakeOllama(choice=numbers, summary="I ran AWS.").install(monkeypatch)
+    seen: list[str] = []
+    real_check = desktop_app.check_narrative
+    monkeypatch.setattr(
+        desktop_app,
+        "check_narrative",
+        lambda raw, sent: (seen.append(sent), real_check(raw, sent))[1],
+    )
+
+    response = Api().generate_narrative(str(workspace_dir), _JD, "pass")
+
+    prompt = fake.requests[1]["payload"]["prompt"]
+    assert response["ok"] is True
+    (context,) = seen
+    assert context.splitlines()[0] == "Managed unrelated duty number 11"
+    assert len(context.splitlines()) == 20
+    for number, line in enumerate(context.splitlines(), start=1):
+        assert f"[E{number}] {line}" in prompt
+    assert "duty number 10" not in prompt
+
+
+def test_a_remote_provider_gets_word_match_and_the_token_still_matches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R31, ADR-0034: word match gives the same 20 in both steps, so the token still matches."""
+    from questvector.desktop import app as desktop_app
+
+    workspace_dir = _long_workspace(
+        tmp_path, vault.VaultData(llm_provider="anthropic", llm_api_keys={"anthropic": _KEY})
+    )
+    fake = FakeOllama().install(monkeypatch)
+    seen: list[str] = []
+    real_check = desktop_app.check_narrative
+    monkeypatch.setattr(
+        desktop_app,
+        "check_narrative",
+        lambda raw, sent: (seen.append(sent), real_check(raw, sent))[1],
+    )
+    api = Api()
+
+    with patch("questvector.core.llm.AnthropicNarrativeGenerator") as generator_cls:
+        generator_cls.return_value.generate.return_value = "I ran AWS."
+        preview = api.preview_narrative(str(workspace_dir), _JD, "pass")["data"]
+        again = api.preview_narrative(str(workspace_dir), _JD, "pass")["data"]
+        response = api.generate_narrative(str(workspace_dir), _JD, "pass", preview["token"])
+
+    assert fake.requests == []
+    assert preview["token"] == again["token"] and preview["pending_choice"] is False
+    assert preview["bullet_choice"]["rule"] == "word_match"
+    assert preview["bullet_choice"]["reason"] == "remote"
+    assert len(preview["bullet_choice"]["chosen"]) == 20
+    assert response["ok"] is True
+    assert generator_cls.return_value.generate.call_args.args[0] == preview["user_prompt"]
+    assert response["data"]["bullet_choice"] == preview["bullet_choice"]
+    (context,) = seen
+    assert all(f"Ran AWS Terraform platform number {n}" in context for n in range(26, 31))
+    assert context == "\n".join(
+        line.split("] ", 1)[1]
+        for line in preview["user_prompt"].splitlines()
+        if line.startswith("[E")
+    )
+
+
+@pytest.mark.parametrize("change", ["dossier", "posting"])
+def test_a_changed_dossier_or_posting_still_sends_nothing_with_the_new_choice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    """R31, R13: the bullets are chosen again at send time, so a change shows as a new token."""
+    workspace_dir = _long_workspace(
+        tmp_path, vault.VaultData(llm_provider="anthropic", llm_api_keys={"anthropic": _KEY})
+    )
+    fake = FakeOllama().install(monkeypatch)
+    api = Api()
+    jd = _JD
+
+    with patch("questvector.core.llm.AnthropicNarrativeGenerator") as generator_cls:
+        token = api.preview_narrative(str(workspace_dir), jd, "pass")["data"]["token"]
+        if change == "dossier":
+            (workspace_dir / "Capabilities.md").write_text(
+                _LONG + "- Ran AWS Terraform platform number 31\n", encoding="utf-8"
+            )
+        else:
+            jd = _JD + " and Kubernetes"
+        response = api.generate_narrative(str(workspace_dir), jd, "pass", token)
+
+    assert response["ok"] is False and "no longer matches" in response["error"]
+    generator_cls.return_value.generate.assert_not_called()
+    assert fake.requests == []
+
+
+def test_a_local_server_that_cannot_answer_the_choice_returns_todays_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R31: unreachable, missing model or timeout stop in the envelope, with no summary request."""
+    workspace_dir = _long_workspace(tmp_path, _LOCAL)
+    fake = FakeOllama(choice=urllib.error.URLError("refused")).install(monkeypatch)
+
+    response = Api().generate_narrative(str(workspace_dir), _JD, "pass")
+
+    assert response["ok"] is False
+    assert "Could not reach the local Ollama server" in response["error"]
+    assert [request["kind"] for request in fake.requests] == ["choice"]
+
+
+def test_a_short_dossier_previews_the_summary_request_and_names_the_rule(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R31: 20 bullets or fewer: no first request, no pending step, rule "all"."""
+    workspace_dir = _workspace_with_vault(tmp_path, _LOCAL)
+    fake = FakeOllama(summary="I ran AWS.").install(monkeypatch)
+    api = Api()
+
+    preview = api.preview_narrative(str(workspace_dir), _JD, "pass")["data"]
+    response = api.generate_narrative(str(workspace_dir), _JD, "pass")
+
+    assert preview["pending_choice"] is False and preview["bullet_choice"]["rule"] == "all"
+    assert "Dossier excerpts:" in preview["user_prompt"]
+    assert [request["kind"] for request in fake.requests] == ["summary"]
+    assert response["data"]["bullet_choice"]["rule"] == "all"
+
+
+@pytest.mark.parametrize(
+    "failure", [ConnectionResetError("reset by peer"), http.client.IncompleteRead(b"par")]
+)
+@pytest.mark.parametrize("step", ["choice", "summary"])
+def test_a_connection_lost_while_a_reply_is_read_returns_an_error_and_nothing_else(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: BaseException, step: str
+) -> None:
+    """R31: the bridge never raises: an error in the envelope, no summary, no fallback."""
+    workspace_dir = _long_workspace(tmp_path, _LOCAL)
+    if step == "choice":
+        fake = FakeOllama(choice=failure)
+    else:
+        fake = FakeOllama(choice=", ".join(str(n) for n in range(11, 31)), summary=failure)  # type: ignore[arg-type]
+    fake.install(monkeypatch)
+
+    response = Api().generate_narrative(str(workspace_dir), _JD, "pass")
+
+    assert response["ok"] is False
+    assert "was lost while its reply was being read" in response["error"]
+    assert [r["kind"] for r in fake.requests] == (
+        ["choice"] if step == "choice" else ["choice", "summary"]
+    )

@@ -314,6 +314,9 @@ function renderNarrativeChecks(data) {
 // Generate Narrative is two steps (ADR-0034). Step 1 asks the bridge for the exact request;
 // a remote one is shown in the confirmation panel and nothing is sent until Send. Step 2 sends
 // the token back, and the bridge rebuilds the request and refuses if it no longer matches.
+// When a local model has to choose the bullets first (ADR-0038), step 1 calls no model and
+// says so; the choice happens once, in step 2, which can take about a minute. A remote
+// provider's bullets come from word match, so they are the same in both steps.
 // The panel is filled with textContent only.
 let pendingNarrative = null;
 
@@ -325,10 +328,12 @@ function hideSendPreview() {
   document.getElementById("btn-generate-narrative").disabled = false;
 }
 
-async function sendNarrative(dir, jdText, passphrase, token) {
+async function sendNarrative(dir, jdText, passphrase, token, busy = "CONTACTING LLM") {
   const api = requireApi();
-  setStatus("CONTACTING LLM", "warning");
+  setStatus(busy, "warning");
   const response = await api.generate_narrative(dir, jdText, passphrase, token);
+  document.getElementById("narrative-bullets-note").textContent =
+    response.ok && response.data.bullet_choice ? response.data.bullet_choice.message : "";
   renderJson("vault-output", response);
   renderNarrativeChecks(response.ok ? response.data : { removed: [], flags: [] });
   setStatus(response.ok ? "NARRATIVE GENERATED" : "NARRATIVE FAILED", response.ok ? "success" : "critical");
@@ -343,6 +348,7 @@ document.getElementById("btn-generate-narrative").addEventListener("click", asyn
   }
   hideSendPreview();
   document.getElementById("narrative-local-note").textContent = "";
+  document.getElementById("narrative-bullets-note").textContent = "";
   const jdText = lastScan.jdText;
   const preview = await api.preview_narrative(dir, jdText, passphrase);
   if (!preview.ok) {
@@ -353,11 +359,14 @@ document.getElementById("btn-generate-narrative").addEventListener("click", asyn
   const request = preview.data;
   if (!request.remote) {
     document.getElementById("narrative-local-note").textContent = request.notice;
-    return sendNarrative(dir, jdText, passphrase, "");
+    const busy = request.pending_choice
+      ? "CHOOSING THE BEST 20 BULLETS (CAN TAKE ABOUT A MINUTE)" : "CONTACTING LLM";
+    return sendNarrative(dir, jdText, passphrase, "", busy);
   }
   pendingNarrative = { dir, jdText, token: request.token };
   document.getElementById("send-preview-summary").textContent =
     `To: ${request.display_name} (${request.provider}), model ${request.model}, at ${request.destination}. ` +
+    `${request.bullet_choice ? request.bullet_choice.message + " " : ""}` +
     "The API key is never part of this text.";
   document.getElementById("send-preview-text").textContent =
     `--- System prompt ---\n${request.system_prompt}\n\n` +

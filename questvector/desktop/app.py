@@ -22,6 +22,12 @@ from typing import Any
 
 from questvector.config import CONTACT_FILENAME
 from questvector.core import matcher, templates, workspace
+from questvector.core.bullet_choice import (
+    BulletChoice,
+    choice_request,
+    choose_bullets,
+    select_without_model,
+)
 from questvector.core.contact import parse_contact
 from questvector.core.export_check import check_docx
 from questvector.core.exporter import export_bundle as _export_bundle
@@ -31,12 +37,12 @@ from questvector.core.llm import (
     PROVIDERS,
     NarrativeGenerator,
     NarrativeRequest,
-    dossier_context_for_prompt,
+    create_narrative_generator,
     prepare_narrative,
     send_narrative,
 )
 from questvector.core.markdown_parser import parse_dossier
-from questvector.core.models import MissionTemplate
+from questvector.core.models import Dossier, MissionTemplate
 from questvector.core.resume import build_resume, validate_cutoff_years
 from questvector.core.vault import VaultData, load_vault, update_vault
 from questvector.exceptions import ExportError, LLMError, QuestVectorError
@@ -339,45 +345,65 @@ class Api:
         return _ok({"providers": providers})
 
     @staticmethod
-    def _prepare_narrative(
-        dir_path: str, jd_text: str, passphrase: str
-    ) -> tuple[NarrativeRequest, NarrativeGenerator, str]:
-        """Build the narrative request from the workspace, sending nothing.
+    def _load_narrative_inputs(dir_path: str, passphrase: str) -> tuple[Dossier, VaultData]:
+        """Read the dossier and the vault for a narrative request, sending nothing.
 
         Both steps of the desktop narrative flow call this, so the second step
         recomputes the request from the files instead of trusting the page.
 
         Args:
             dir_path: Absolute path to the workspace directory.
-            jd_text: Raw job description text.
             passphrase: The vault passphrase (never persisted).
 
         Returns:
-            The request, its generator, and the dossier text that is sent.
+            The dossier and the vault's contents.
 
         Raises:
-            QuestVectorError: If the dossier or vault can't be read, no provider is
-                stored, or the provider's generator can't be built.
+            QuestVectorError: If the dossier or vault can't be read or no provider is stored.
         """
         workspace_dir = Path(dir_path)
         dossier = parse_dossier(workspace_dir)
         vault_data = load_vault(workspace_dir / _VAULT_FILENAME, passphrase)
         if not vault_data.llm_provider:
             raise LLMError("No LLM provider configured yet -- store one in the Vault tab first")
-        dossier_context = dossier_context_for_prompt(dossier)
-        request, generator = prepare_narrative(
-            vault_data.llm_provider,
-            api_key=vault_data.api_key_for(vault_data.llm_provider),
+        return dossier, vault_data
+
+    @staticmethod
+    def _build_narrative_request(
+        vault_data: VaultData, choice: BulletChoice, jd_text: str
+    ) -> tuple[NarrativeRequest, NarrativeGenerator]:
+        """Build the summary request from the chosen bullets, sending nothing.
+
+        Args:
+            vault_data: The vault's contents, with a provider stored.
+            choice: The bullets chosen for this posting.
+            jd_text: Raw job description text.
+
+        Returns:
+            The request and its generator.
+
+        Raises:
+            QuestVectorError: If the provider's generator can't be built.
+        """
+        provider = vault_data.llm_provider or ""
+        return prepare_narrative(
+            provider,
+            api_key=vault_data.api_key_for(provider),
             model=vault_data.llm_model,
             host=vault_data.llm_host,
             timeout=vault_data.llm_timeout,
-            dossier_context=dossier_context,
+            dossier_context=choice.context,
             job_description=jd_text,
         )
-        return request, generator, dossier_context
 
     def preview_narrative(self, dir_path: str, jd_text: str, passphrase: str) -> dict[str, Any]:
         """Step 1 of Generate Narrative: show what would be sent. Nothing is sent.
+
+        The bullets are chosen here only when that needs no model: a dossier of 20 bullets
+        or fewer, any remote provider (word match) and a local list too long for the window.
+        When a local model has to choose, this step calls no model and shows the first
+        request, the one that will really be sent first; the summary request is built after
+        the answer, in :meth:`generate_narrative` (ADR-0038).
 
         Args:
             dir_path: Absolute path to the workspace directory.
@@ -389,29 +415,87 @@ class Api:
             A bridge response wrapping the provider, model, destination, the system
             and user prompt exactly as they would be sent, ``remote`` (``True``
             when the window must ask before sending), ``notice`` (a sentence for a
-            request that stays on this machine) and ``token``, a hash of that exact
-            content that :meth:`generate_narrative` must be given back. The API key
-            is never included.
+            request that stays on this machine), ``token``, a hash of that exact
+            content that :meth:`generate_narrative` must be given back,
+            ``bullet_choice`` (which rule chose the bullets, or ``None`` while a local
+            model still has to) and ``pending_choice``. The API key is never included.
         """
         try:
-            request, _generator, _context = self._prepare_narrative(dir_path, jd_text, passphrase)
-            return _ok(request.to_dict())
+            dossier, vault_data = self._load_narrative_inputs(dir_path, passphrase)
+            provider = vault_data.llm_provider or ""
+            choice = select_without_model(
+                dossier, jd_text, provider=provider, host=vault_data.llm_host
+            )
+            if choice is None:
+                return _ok(self._pending_preview(dossier, vault_data, jd_text))
+            request, _generator = self._build_narrative_request(vault_data, choice, jd_text)
+            return _ok(
+                {**request.to_dict(), "bullet_choice": choice.to_dict(), "pending_choice": False}
+            )
         except QuestVectorError as exc:
             return _err(exc)
+
+    @staticmethod
+    def _pending_preview(dossier: Dossier, vault_data: VaultData, jd_text: str) -> dict[str, Any]:
+        """Describe the first request of a local choice. Nothing is sent.
+
+        Args:
+            dossier: The parsed dossier.
+            vault_data: The vault's contents, with the local Ollama provider stored.
+            jd_text: Raw job description text.
+
+        Returns:
+            The same fields as a request, with the prompts of the first request (the only
+            text that will be sent before the model answers), no token (a local request
+            needs none), ``pending_choice`` true and no ``bullet_choice`` yet.
+
+        Raises:
+            LLMError: If the Ollama generator can't be built from the stored settings.
+        """
+        create_narrative_generator(
+            "ollama",
+            api_key=None,
+            model=vault_data.llm_model,
+            host=vault_data.llm_host,
+            timeout=vault_data.llm_timeout,
+        )
+        model, destination, system, user = choice_request(
+            dossier, jd_text, model=vault_data.llm_model, host=vault_data.llm_host
+        )
+        return {
+            "provider": "ollama",
+            "display_name": PROVIDERS["ollama"].display_name,
+            "model": model,
+            "destination": destination,
+            "remote": False,
+            "system_prompt": system,
+            "user_prompt": user,
+            "notice": (
+                f"Ollama at {destination} is on this machine: nothing leaves it. Your "
+                f"{len(dossier.capabilities)} capability bullets go to it first, to choose "
+                "the best 20; this can take about a minute. The summary request is built from "
+                "that answer."
+            ),
+            "token": "",
+            "pending_choice": True,
+            "bullet_choice": None,
+        }
 
     def generate_narrative(
         self, dir_path: str, jd_text: str, passphrase: str, token: str = ""
     ) -> dict[str, Any]:
-        """Step 2 of Generate Narrative: send the request and check the summary.
+        """Step 2 of Generate Narrative: choose the bullets, send the request, check the summary.
 
         This is an explicit, user-triggered UI action rather than an automatic
         background call. The request is rebuilt from the workspace here, and a
         request that leaves this machine (:func:`questvector.core.llm.is_remote`)
         is sent only if ``token`` equals the hash of what was rebuilt, so the page
         cannot change what is sent, and a dossier, posting, provider or model
-        changed since the preview sends nothing. A request that stays on this
-        machine (Ollama on a loopback host) needs no token. See
-        :mod:`questvector.core.llm` and ADR-0034.
+        changed since the preview sends nothing. A remote provider's bullets come from word
+        match, which gives the same answer both times, so the token still matches. A request
+        that stays on this machine (Ollama on a loopback host) needs no token, and is where a
+        model chooses the bullets, once, here. See :mod:`questvector.core.llm` and ADR-0034
+        and ADR-0038.
 
         Args:
             dir_path: Absolute path to the workspace directory.
@@ -422,25 +506,33 @@ class Api:
 
         Returns:
             A bridge response wrapping the cleaned narrative text (``narrative``), what the
-            output check removed (``removed``) and the sentences to review (``flags``). A
-            missing or non-matching token for a remote request returns an error and sends
-            nothing.
+            output check removed (``removed``), the sentences to review (``flags``) and which
+            rule chose the bullets (``bullet_choice``). A missing or non-matching token for a
+            remote request returns an error and sends nothing.
         """
         try:
-            request, generator, dossier_context = self._prepare_narrative(
-                dir_path, jd_text, passphrase
+            dossier, vault_data = self._load_narrative_inputs(dir_path, passphrase)
+            choice = choose_bullets(
+                dossier,
+                jd_text,
+                provider=vault_data.llm_provider or "",
+                model=vault_data.llm_model,
+                host=vault_data.llm_host,
+                timeout=vault_data.llm_timeout,
             )
+            request, generator = self._build_narrative_request(vault_data, choice, jd_text)
             if request.remote and not _token_matches(token, request):
                 raise LLMError(
                     "Nothing was sent: what would be sent no longer matches what was shown "
                     "(or it was never confirmed). Press Generate Narrative again."
                 )
-            checked = check_narrative(send_narrative(generator, request), dossier_context)
+            checked = check_narrative(send_narrative(generator, request), choice.context)
             return _ok(
                 {
                     "narrative": checked.text,
                     "removed": list(checked.removed),
                     "flags": [flag.to_dict() for flag in checked.flags],
+                    "bullet_choice": choice.to_dict(),
                 }
             )
         except QuestVectorError as exc:

@@ -11,6 +11,7 @@ import hashlib
 import importlib.util
 import json
 import sys
+import urllib.error
 import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
@@ -18,8 +19,9 @@ from types import ModuleType, TracebackType
 from typing import Any
 
 import pytest
+from ollama_fake import FakeOllama
 
-from questvector.core import llm
+from questvector.core import bullet_choice, llm
 from questvector.core.markdown_parser import parse_dossier, tokenize
 from questvector.exceptions import LLMError
 
@@ -740,13 +742,15 @@ def test_the_real_request_sets_num_ctx_and_reads_the_prompt_count(
 ) -> None:
     sent: list[urllib.request.Request] = []
 
-    def fake_urlopen(request: urllib.request.Request, timeout: float) -> FakeResponse:
+    def fake_open(
+        _opener: object, request: urllib.request.Request, data: None = None, timeout: float = 0
+    ) -> FakeResponse:
         sent.append(request)
         return FakeResponse(
             {"response": " 1, 2 \n", "prompt_eval_count": 5100, "prompt_eval_cached_count": 7}
         )
 
-    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", fake_open)
     chooser = script.OllamaChooser("http://localhost:11434/", "m1", 30.0)
 
     done = chooser.complete("SYS", "USER", num_ctx=16384)
@@ -762,7 +766,11 @@ def test_the_real_request_sets_num_ctx_and_reads_the_prompt_count(
 
 def test_the_loaded_window_is_read_from_ps_or_none(monkeypatch: pytest.MonkeyPatch) -> None:
     body: dict[str, Any] = {"models": [{"name": "m1", "context_length": 16384}]}
-    monkeypatch.setattr(urllib.request, "urlopen", lambda request, timeout: FakeResponse(body))
+    monkeypatch.setattr(
+        urllib.request.OpenerDirector,
+        "open",
+        lambda _opener, request, data=None, timeout=0: FakeResponse(body),
+    )
     chooser = script.OllamaChooser("http://localhost:11434", "m1", 5.0)
 
     assert chooser.loaded_context() == 16384
@@ -779,10 +787,12 @@ def test_the_real_request_only_speaks_http(bad: str) -> None:
 
 
 def test_a_rejected_or_unreachable_server_is_an_llm_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    def refuse(request: urllib.request.Request, timeout: float) -> FakeResponse:
+    def refuse(
+        _opener: object, request: urllib.request.Request, data: None = None, timeout: float = 0
+    ) -> FakeResponse:
         raise OSError("connection refused")
 
-    monkeypatch.setattr(urllib.request, "urlopen", refuse)
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", refuse)
     chooser = script.OllamaChooser("http://localhost:11434", "m1", 5.0)
 
     with pytest.raises(LLMError, match="Could not reach"):
@@ -859,6 +869,137 @@ def test_the_selection_hash_is_stable_and_the_prompt_hash_tracks_the_templates(
 ) -> None:
     assert script.selection_version() == script.selection_version()
     before = script.prompt_version()
-    monkeypatch.setattr(script, "SYSTEM_TEMPLATE", script.SYSTEM_TEMPLATE + " Be brief.")
+    # The templates live in questvector.core.bullet_choice since stage 2 (ADR-0038).
+    monkeypatch.setattr(
+        bullet_choice, "SYSTEM_TEMPLATE", bullet_choice.SYSTEM_TEMPLATE + " Be brief."
+    )
 
     assert script.prompt_version() != before
+
+
+# --- --app-path: choose, then summarize, through the app's own functions (ADR-0038) -----------
+
+SUMMARY = "I ran field service teams, summarymarker."
+
+
+def app_run(out: Path, *args: str, lines: list[str] | None = None) -> int:
+    sink: list[str] = [] if lines is None else lines
+    return int(
+        script.main(
+            ["--app-path", *args, "--out", str(out)], fixtures_dir=FIXTURES, write=sink.append
+        )
+    )
+
+
+def test_an_app_path_trial_saves_one_line_with_everything_needed_to_score_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R31: a saved line has the chosen numbers, rule, text sent, summary and flags."""
+    fake = FakeOllama(choice=numbers_reply(41), summary=SUMMARY).install(monkeypatch)
+    out = tmp_path / "app.jsonl"
+
+    code = app_run(out, "--fixtures", "field_service_ops", "--posting", "a", "--runs", "1")
+
+    (record,) = records(out)
+    assert code == 0 and not (tmp_path / "app.holdout.jsonl").exists()
+    assert [request["kind"] for request in fake.requests] == ["choice", "summary"]
+    assert record["mode"] == "app_path" and record["fixture"] == "field_service_ops"
+    assert record["posting"] == "a" and record["run"] == 1 and record["holdout"] is False
+    assert record["chosen"] == list(range(41, 61))
+    assert (record["rule"], record["word_match_places"], record["reason"]) == ("ai", 0, None)
+    assert record["sent"] == "\n".join(bullets("field_service_ops")[40:60])
+    for number, line in enumerate(record["sent"].splitlines(), start=1):
+        assert f"[E{number}] {line}" in record["user_prompt"]
+    assert record["system_prompt"] and record["raw"] == SUMMARY
+    assert record["summary"] == SUMMARY and record["flags"] == [] and record["removed"] == []
+    assert record["selection_version"] == "bfda9c224bae"
+    assert record["prompt_version"] == "3d1aea68323c"
+    for key in ("commit", "check_version", "summary_prompt_version", "model", "num_ctx", "time"):
+        assert record[key]
+    assert record["num_ctx"] == llm.OLLAMA_NUM_CTX and record["key_sha256"]
+    assert record["tone_style"] == "executive-tactical"
+    assert 0 <= record["score"] <= 1 and "must_found" in record
+
+
+def test_four_runs_by_default_gives_32_summaries_and_the_holdout_has_its_own_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R31: 16 main and 16 holdout lines; the terminal shows no summary text or holdout scores."""
+    FakeOllama(choice=numbers_reply(1), summary=SUMMARY).install(monkeypatch)
+    out = tmp_path / "app.jsonl"
+    lines: list[str] = []
+
+    code = app_run(out, lines=lines)
+
+    main, held = records(out), records(tmp_path / "app.holdout.jsonl")
+    shown = "".join(lines)
+    assert code == 0 and len(main) == 16 and len(held) == 16
+    assert {r["fixture"] for r in main} == {"field_service_ops", "retail_analytics"}
+    assert {r["fixture"] for r in held} == {"learning_programs"}
+    assert all(r["holdout"] for r in held) and not any(r["holdout"] for r in main)
+    assert "summarymarker" not in shown
+    assert shown.count("(holdout)") == 16 and "Holdout: saved 16 summaries" in shown
+    holdout_text = shown[shown.index("Holdout:") :]
+    assert "score" not in holdout_text and "learning_programs/" not in holdout_text.split("\n")[0]
+
+
+def test_every_app_path_line_is_on_disk_before_the_next_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R31: an interrupted session keeps what it finished."""
+    out = tmp_path / "app.jsonl"
+    seen: list[int] = []
+    fake = FakeOllama(choice=numbers_reply(1), summary=SUMMARY)
+    fake.on_request = lambda kind: seen.append(len(records(out)) if out.exists() else 0)
+    fake.install(monkeypatch)
+
+    app_run(out, "--fixtures", "field_service_ops", "--posting", "a", "--runs", "3")
+
+    assert seen == [0, 0, 1, 1, 2, 2]
+
+
+def test_a_later_failure_keeps_what_was_saved_and_a_first_one_is_exit_2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R31: exit codes are the script's: 1 after a first success, 2 when nothing worked."""
+    calls: list[str] = []
+
+    def second_run_fails(kind: str) -> None:
+        calls.append(kind)
+        if len(calls) > 2:
+            raise urllib.error.URLError("connection refused")
+
+    fake = FakeOllama(choice=numbers_reply(1), summary=SUMMARY)
+    fake.on_request = second_run_fails
+    fake.install(monkeypatch)
+    out = tmp_path / "later.jsonl"
+    lines: list[str] = []
+
+    code = app_run(
+        out, "--fixtures", "field_service_ops", "--posting", "a", "--runs", "3", lines=lines
+    )
+
+    assert (
+        code == 1
+        and len(records(out)) == 1
+        and "Stopped at field_service_ops/a run 2" in "".join(lines)
+    )
+    FakeOllama(choice=urllib.error.URLError("connection refused")).install(monkeypatch)
+    first = tmp_path / "first.jsonl"
+    assert app_run(first, "--fixtures", "field_service_ops", "--posting", "a", "--runs", "1") == 2
+    assert not first.exists() or not first.read_text()
+
+
+def test_app_path_refuses_a_remote_host_and_an_existing_file_and_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R13, R31: loopback only, and results are never mixed."""
+    fake = FakeOllama(choice=numbers_reply(1), summary=SUMMARY).install(monkeypatch)
+    remote = tmp_path / "remote.jsonl"
+
+    assert app_run(remote, "--host", "http://192.0.2.1:11434") == 2
+    assert not remote.exists() and fake.requests == []
+    taken = tmp_path / "taken.jsonl"
+    taken.write_text("keep\n", encoding="utf-8")
+    assert app_run(taken, "--fixtures", "field_service_ops", "--posting", "a", "--runs", "1") == 2
+    assert taken.read_text(encoding="utf-8") == "keep\n" and fake.requests == []

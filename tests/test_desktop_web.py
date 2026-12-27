@@ -216,7 +216,7 @@ def test_generate_is_two_steps_and_a_remote_request_waits_for_send() -> None:
     assert source.count("api.preview_narrative(") == 1
     click = source[source.index('"btn-generate-narrative").addEventListener') :]
     local_branch, remote_rest = click.split("pendingNarrative = {", 1)
-    assert 'return sendNarrative(dir, jdText, passphrase, "")' in local_branch  # local only
+    assert 'return sendNarrative(dir, jdText, passphrase, "", busy)' in local_branch  # local only
     assert "if (!request.remote)" in local_branch
     assert "sendNarrative(" not in remote_rest.split('"btn-send-narrative"')[0]
     send = source[source.index('"btn-send-narrative").addEventListener') :]
@@ -226,6 +226,17 @@ def test_generate_is_two_steps_and_a_remote_request_waits_for_send() -> None:
     cancel = source[source.index('"btn-cancel-narrative").addEventListener') :]
     assert "sendNarrative(" not in cancel.split("// --- Bridge readiness")[0]
     assert '"NOT SENT"' in cancel
+
+
+def test_the_window_says_which_rule_chose_the_bullets_and_that_a_choice_can_take_a_minute() -> None:
+    """R31 (ADR-0038): a text-only line names the rule, and the status warns of the wait."""
+    html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    source = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+    assert 'id="narrative-bullets-note"' in html
+    assert re.search(r'getElementById\("narrative-bullets-note"\)\.textContent\s*=', source)
+    assert "CHOOSING THE BEST 20 BULLETS (CAN TAKE ABOUT A MINUTE)" in source
+    assert "request.pending_choice" in source
+    assert "request.bullet_choice.message" in source  # the remote panel shows the rule too
 
 
 def test_loopback_ollama_shows_the_one_line_note_and_no_panel() -> None:
