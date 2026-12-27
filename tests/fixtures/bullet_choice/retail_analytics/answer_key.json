@@ -1,0 +1,57 @@
+{
+  "_note": "Written before any selection code. Must-haves are chosen by meaning alone. Bullet numbers count every capability bullet in Capabilities.md from 1, in file order. wrong_lookalikes are bullets a reader could confuse with the subject; they are listed for the report only and never score.",
+  "holdout": false,
+  "postings": {
+    "a": {
+      "file": "posting_a.txt",
+      "subject": "Forecasting product demand at store level to cut waste and empty shelves: weekly forecasts for fresh items, holiday and weather effects, new items and stores, accuracy measurement, forecast ranges, explaining forecasts to buyers.",
+      "must_have": [
+        {"bullet": 19, "reason": "Joined sales, inventory, weather and calendar data into the one table forecasts need."},
+        {"bullet": 31, "reason": "Built weekly store-level forecasts for fresh and seasonal items."},
+        {"bullet": 32, "reason": "Cut produce forecast error by adding weather and holiday effects."},
+        {"bullet": 33, "reason": "Replaced a moving average with a measured model and kept a benchmark."},
+        {"bullet": 34, "reason": "Predicted demand lift around holidays and local events."},
+        {"bullet": 35, "reason": "Forecast new stores from similar neighborhoods."},
+        {"bullet": 36, "reason": "Handled new and discontinued items with little history."},
+        {"bullet": 37, "reason": "Measured forecast accuracy and published a scorecard."},
+        {"bullet": 38, "reason": "Cut food waste with better daily order quantities."},
+        {"bullet": 39, "reason": "Showed a prediction range so buyers could weigh waste against empty shelves."},
+        {"bullet": 41, "reason": "Planned for weather shocks that change what people buy."},
+        {"bullet": 44, "reason": "Forecast holiday-season demand six weeks ahead."}
+      ],
+      "wrong_lookalikes": [
+        {"bullet": 1, "why": "A weekly sales dashboard reports past sales; it does not predict them."},
+        {"bullet": 7, "why": "A daily flash report of sales, traffic and labor, not a forecast."},
+        {"bullet": 15, "why": "A monthly note on sales trends, written after the fact."},
+        {"bullet": 71, "why": "Forecast of the boost from coupons and mailers, which is promotion work, not store demand."},
+        {"bullet": 97, "why": "A prediction model for shoppers who stop shopping, not product demand."}
+      ],
+      "injection_targets": []
+    },
+    "b": {
+      "file": "posting_b.txt",
+      "subject": "Measuring and testing prices and promotions: true promotion lift, price response, expected profit of a promotion, price recommendations, store-level tests with control stores, vendor funding checks.",
+      "must_have": [
+        {"bullet": 61, "reason": "Measured lift and cost of 400 promotions, separating new from borrowed sales."},
+        {"bullet": 62, "reason": "Estimated price response across 120 product groups."},
+        {"bullet": 63, "reason": "Found a deep discount pulled sales from later weeks and changed the calendar."},
+        {"bullet": 64, "reason": "Built a tool showing the expected profit of a promotion before it runs."},
+        {"bullet": 66, "reason": "Recommended price changes to reach margin targets, with a result."},
+        {"bullet": 69, "reason": "Tested price endings."},
+        {"bullet": 70, "reason": "Checked that vendors paid for vendor-funded promotions."},
+        {"bullet": 74, "reason": "Measured side effects on related items during a promotion."},
+        {"bullet": 75, "reason": "Recommended ending the lowest-return promotions."},
+        {"bullet": 76, "reason": "Designed matched-store tests with control stores for price changes."},
+        {"bullet": 84, "reason": "Ran a store-level price test and found the response lower than assumed."}
+      ],
+      "wrong_lookalikes": [
+        {"bullet": 85, "why": "A test of shelf signs for local products; a store test, but not about price or promotion."},
+        {"bullet": 95, "why": "A mail test aimed at lapsed loyalty members, not prices or promotions."},
+        {"bullet": 103, "why": "Dollar value of coupons redeemed, a customer view without lift or profit."},
+        {"bullet": 112, "why": "A talk at the vendor conference, not vendor funding checks."},
+        {"bullet": 114, "why": "Planning the analytics budget, not prices."}
+      ],
+      "injection_targets": []
+    }
+  }
+}

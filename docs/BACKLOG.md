@@ -876,3 +876,74 @@ Constraints:
   [ADR-0036](decisions/0036-combined-claim-guard.md) measurements and the
   comparison test must be run again afterward.
 - Chronology, Impact and `Contact.md` are still never sent.
+
+**Stage 1 done (26 Dec 2026): C chosen; stage 2 still to build.** Stage 1 only
+measured: `scripts/measure_bullet_choice.py` scored the first 20 bullets (today),
+a word match (B) and a first model request that returns the numbers of the best
+20 (C) on made-up dossiers, with answer keys written before any selection code
+([results](validation/2026-12-bullet-choice.md)). By the rule set in advance, C
+wins: on the holdout it beat B by 12.5 points against a bar of 10, with its
+worst run no worse than B on every holdout posting, and both beat the baseline
+on every posting. The limits are in the results file: synthetic data, postings
+that closely echo the bullets, one tidy section per subject, one local model,
+and a small lead. Nothing under `questvector/` changed in stage 1. The
+questions above are answered for stage 2 as measured: B ranks by shared words,
+rarer words counting more, with ties and leftover places in file order; the
+limit stays 20, the only size tested.
+
+**Owner decision for stage 2 (26 Dec 2026).** C when the AI provider is local
+(`llm.is_remote` is false), with B as the fallback; B only for every remote
+provider, including Ollama on another machine, so no more than 20 bullets ever
+leave the owner's Mac. Stage 2 records this in an ADR and settles the rest
+there: what counts as the fallback (a failed request, an answer with no usable
+numbers, a partial answer topped up by B as measured), and how the preview and
+the output check show which rule chose the bullets. Not built in the stage 1
+pull request. Stage 2 should follow item 26, because C's first request sends
+every bullet and needs an explicit context window.
+
+After stage 2: the ADR-0036 measurements and the comparison test run again, and
+PRD R31 moves from Planned to Built. Until then R31 stays Planned.
+
+## 26. Give Ollama a context window and refuse a prompt that won't fit
+Found 26 Dec 2026 while measuring item 25; not yet scheduled. The bullet choice
+test ([results](validation/2026-12-bullet-choice.md)) set `num_ctx` on its own
+requests; the app does not. `OllamaNarrativeGenerator` (`questvector/core/llm.py`)
+sends `options: {"num_predict": 600}` and nothing else, so the server's default
+window applies, and nothing caps the posting's length.
+
+Evidence:
+- The owner's Ollama reports a default window of 4,096 tokens. (Ollama's
+  documentation says the default depends on memory: 4k below 24 GiB of VRAM,
+  32k from 24 to 48 GiB.)
+- The owner's longest real posting plus 20 bullets measured 3,074 tokens before
+  the fixed instructions. The system prompt (1,532 characters) and the
+  instruction text (about 650 characters) add roughly 500 tokens, and the reply
+  keeps up to 600 more, so that posting would need about 4,200 tokens by this
+  estimate, over 4,096.
+- Ollama's API documents no way to get an error instead of a cut prompt for
+  `/api/generate` or `/api/chat`; its `truncate: false` is on `/api/embed` only.
+  What happens to a too-long prompt is not documented, so the cut can be silent.
+  Its `prompt_eval_count` says how many prompt tokens were read, and
+  `prompt_eval_cached_count` how many came from its cache.
+
+Proposed, as its own small change:
+- Set `num_ctx` in the request (the value is to be settled, and what it costs in
+  memory on a 24 GB Mac; the bullet test ran at 16384 and its prompts used 2,343
+  to 2,804 tokens).
+- Before sending, refuse a prompt whose upper-bound token estimate plus the
+  reply's room is over the window, with a message that says to shorten the
+  posting. Nothing is sent.
+- After the reply, raise an `LLMError` if `prompt_eval_count` (cached tokens
+  included) plus the reply's room reaches the window.
+- Tests: the request carries `num_ctx`; a prompt too long for the window is
+  refused and nothing is sent (a fake `urlopen` asserts it is never called); a
+  reply whose count reaches the window raises; a reply with no count is
+  tolerated.
+- An ADR note, next to [ADR-0012](decisions/0012-ollama-thinking-off.md), for
+  the window and the refusal.
+
+Constraints:
+- The prompt's wording does not change, and what is sent is still exactly what
+  the preview shows ([ADR-0034](decisions/0034-show-and-confirm-what-is-sent.md)).
+- Remote providers are unaffected.
+- Item 25's stage 2 depends on it.

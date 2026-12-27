@@ -288,6 +288,52 @@ uv run python scripts/measure_combined_claims.py --recheck ~/Downloads/cc-baseli
 If `questvector/core/guardrails.py` changes after the holdout's tests were written,
 the holdout is no longer a fair test of the check (ADR-0036).
 
+### Measuring bullet choice
+
+`scripts/measure_bullet_choice.py` compares three ways of choosing the 20 capability
+bullets sent for a summary (backlog item 25, PRD R31, stage 1): the first 20 in file
+order (today), a word match, and a first model request that sends every numbered bullet
+and asks only for the numbers of the best 20. It uses the three made-up dossiers in
+`tests/fixtures/bullet_choice/`, each with 120 capability bullets and two postings
+(the holdout, `learning_programs`, has four). Each fixture's `answer_key.json` lists the
+bullets that must be chosen for each posting, picked by meaning alone and written
+before any selection code; its SHA-256 is saved with every result, and a test pins it.
+Nothing it measures is in `questvector/` yet. Like the other script, it talks to
+loopback Ollama only, reads no workspace and no vault, saves after every run and never
+appends to an existing file. Run it in a plain Terminal with Ollama running.
+
+```bash
+# a trial: one posting, baseline, B and one run of C
+uv run python scripts/measure_bullet_choice.py --fixtures field_service_ops --posting a --runs 1 --out ~/Downloads/bc-trial.jsonl
+# the full measurement: every posting, 5 runs of C each
+uv run python scripts/measure_bullet_choice.py --runs 5 --out ~/Downloads/bc-full.jsonl
+# read a saved file again, with no model call
+uv run python scripts/measure_bullet_choice.py --summarize ~/Downloads/bc-full.jsonl
+```
+
+Options: `--fixtures NAME ...`, `--posting ID ...` (a to d), `--runs N` (default 5, for C
+only: the baseline and the word match run once per posting), `--out`, `--model`, `--host`
+(loopback only), `--timeout`, `--num-ctx` (default 16384) and `--summarize FILE`.
+Results files are ignored by git (`bullet-choice-*.jsonl`); keep them outside the repo.
+
+**Context size.** Ollama may default to a 4,096-token window, and the prompt for C
+(120 bullets and a posting) is longer than that, so the script sets `num_ctx` on every
+request, refuses a prompt that could fill the window, records `prompt_eval_count`, and
+stops if the server counts a prompt that leaves no room, or if `/api/ps` shows the model
+running with another window. If the server doesn't report its window, the script says so
+and records `context_confirmed: false`.
+
+**Scoring.** A result's score is the share of the posting's must-have bullets inside the
+20 chosen. The table also reports results by how many words each must-have shares with
+its posting (0-1, 2-3, 4+), the wrong look-alike bullets chosen, and how many bullets
+named in a line of a posting were chosen. C wins if its average beats B's by at least 10
+points on the holdout and its worst run on each holdout posting is no worse than B's on
+that posting; whichever wins must beat the baseline on every posting.
+
+**The holdout.** Its results go to `<out stem>.holdout.jsonl`, and the terminal shows
+counts only. Read them with `--summarize` when you choose to, once the selection code and
+prompts are settled; don't tune on them.
+
 ### Default models for remote providers
 
 Each remote default in `questvector/core/llm.py` is the replacement that the

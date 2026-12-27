@@ -1,0 +1,31 @@
+Demand Forecasting Analyst, Marrowfield Foods (synthetic test posting)
+
+Marrowfield Foods runs 90 grocery stores and a fresh-food kitchen that supplies them. Every day our stores order fresh bread, produce and prepared meals, and every day some of it is thrown away while other items run out. We are hiring a Demand Forecasting Analyst to shrink both problems.
+
+About the role
+
+You will own the forecasts that tell our stores and kitchen how much to order. Today they are built from last year's sales and a buyer's instinct. You will replace that with models you can measure, explain to the people who use them, and improve over time. You will work every day with buyers and store operations, and you will report to the Head of Supply Planning.
+
+What you'll do
+- Build and maintain weekly and daily demand forecasts for fresh and seasonal products at store level
+- Account for holidays, weather, local events and promotions in the forecasts
+- Forecast products with little or no history, including new items and new stores
+- Measure forecast accuracy and publish it so everyone can see how the models are doing
+- Show how sure the forecast is, so buyers can balance the cost of waste against the cost of empty shelves
+- Explain forecast changes to buyers in plain terms and learn from their overrides
+- Link forecast misses to out-of-stock days and waste, and recommend fixes
+- Retrain and monitor the models in production
+
+What you bring
+- Three or more years building forecasts or predictive models, ideally in retail, food or supply planning
+- Strong SQL and Python
+- Sound judgment on statistics and model testing
+- Ability to explain your work to people who are not analysts
+
+About us
+
+We are a regional grocery group with a strong fresh-food reputation and a planning team that wants better tools. We offer a hybrid schedule and a learning budget.
+
+How to apply
+
+Send your resume and a short example of a forecast you built and how you measured it.

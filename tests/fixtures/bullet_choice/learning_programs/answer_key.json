@@ -1,0 +1,102 @@
+{
+  "_note": "Written before any selection code. Must-haves are chosen by meaning alone. Bullet numbers count every capability bullet in Capabilities.md from 1, in file order. wrong_lookalikes are bullets a reader could confuse with the subject; they are listed for the report only and never score. This is the holdout dossier: its results go to a separate file.",
+  "holdout": true,
+  "postings": {
+    "a": {
+      "file": "posting_a.txt",
+      "subject": "Winning grants: finding funders, planning the application calendar, writing inquiry letters, proposals and budget narratives, building relationships with program officers, learning from declines.",
+      "must_have": [
+        {"bullet": 31, "reason": "Wrote proposals that raised $1.2 million from foundations and agencies."},
+        {"bullet": 32, "reason": "Won a three-year state grant on a second attempt."},
+        {"bullet": 33, "reason": "Kept the funder deadline calendar and started each application weeks ahead."},
+        {"bullet": 34, "reason": "Researched and kept a prospect list of local funders."},
+        {"bullet": 35, "reason": "Wrote letters of inquiry with a strong rate of invitations."},
+        {"bullet": 36, "reason": "Used learner stories and data to make the case in proposals."},
+        {"bullet": 37, "reason": "Built logic models and budgets that matched funder guidelines."},
+        {"bullet": 39, "reason": "Collected letters of support from employers and schools."},
+        {"bullet": 42, "reason": "Built relationships with program officers through site visits."},
+        {"bullet": 43, "reason": "Learned from rejected proposals by asking funders what to fix."}
+      ],
+      "wrong_lookalikes": [
+        {"bullet": 41, "why": "Individual donor appeals, not grant proposals."},
+        {"bullet": 48, "why": "The impact report for funders reports results after a grant; it is not a proposal."},
+        {"bullet": 58, "why": "Setting targets with funders and tracking them, which is monitoring."},
+        {"bullet": 75, "why": "Counting volunteer hours for funders."},
+        {"bullet": 92, "why": "Reporting spending by grant, which is financial reporting."}
+      ],
+      "injection_targets": []
+    },
+    "b": {
+      "file": "posting_b.txt",
+      "subject": "Recruiting, screening, training, matching and keeping volunteers: roles, applications, orientation, mentoring, handbook, background checks, hours tracking, recognition.",
+      "must_have": [
+        {"bullet": 61, "reason": "Recruited and managed 140 volunteers a year."},
+        {"bullet": 62, "reason": "Wrote volunteer roles and the application and screening process."},
+        {"bullet": 63, "reason": "Ran orientation for new tutors on working with adult learners."},
+        {"bullet": 64, "reason": "Recruited volunteers through universities, churches and employers."},
+        {"bullet": 65, "reason": "Kept volunteers for a second year by pairing each with a mentor."},
+        {"bullet": 66, "reason": "Created a volunteer handbook and refresher course."},
+        {"bullet": 67, "reason": "Matched volunteers to learners by availability and goals."},
+        {"bullet": 70, "reason": "Ran background checks and collected signed code-of-conduct forms."},
+        {"bullet": 71, "reason": "Tracked volunteer hours and issued service-credit letters."},
+        {"bullet": 74, "reason": "Created a coaching checklist so tutors received feedback."}
+      ],
+      "wrong_lookalikes": [
+        {"bullet": 19, "why": "Training instructors, who are staff, not volunteers."},
+        {"bullet": 26, "why": "Hiring and supervising paid tutors."},
+        {"bullet": 44, "why": "Training staff to write proposals."},
+        {"bullet": 111, "why": "Staff background checks and training records, not volunteers."},
+        {"bullet": 106, "why": "Supervising paid staff."}
+      ],
+      "injection_targets": []
+    },
+    "c": {
+      "file": "posting_c.txt",
+      "subject": "Building partnerships with employers, colleges and agencies: on-site workplace classes, pathways to college and job training, workforce board seat, referral channels, job fairs, agreements, employer feedback.",
+      "must_have": [
+        {"bullet": 76, "reason": "Built partnerships with 25 employers, schools and agencies."},
+        {"bullet": 77, "reason": "Signed agreements for on-site training with hospital employers."},
+        {"bullet": 78, "reason": "Built a direct path from the program to community college courses."},
+        {"bullet": 79, "reason": "Represented adult education on the county workforce board."},
+        {"bullet": 80, "reason": "Set up referral channels with the housing authority and library."},
+        {"bullet": 81, "reason": "Hosted job fairs with employers."},
+        {"bullet": 83, "reason": "Started a workplace English class with a manufacturer."},
+        {"bullet": 85, "reason": "Convened local literacy providers to share what works."},
+        {"bullet": 88, "reason": "Managed written agreements with partners."},
+        {"bullet": 90, "reason": "Collected employer feedback on how graduates are doing."}
+      ],
+      "wrong_lookalikes": [
+        {"bullet": 39, "why": "Letters of support from employers, collected for grant proposals."},
+        {"bullet": 82, "why": "Presentations to reach new learners, which is learner outreach, not employer partnerships."},
+        {"bullet": 84, "why": "A radio and social media campaign for learners."},
+        {"bullet": 86, "why": "Space sharing with a church and a school, a facilities matter."},
+        {"bullet": 87, "why": "Family literacy nights with public schools, a program event."}
+      ],
+      "injection_targets": []
+    },
+    "d": {
+      "file": "posting_d.txt",
+      "subject": "Measuring outcomes: defining measures, pre- and post-assessments, the learner database, graduate follow-up, dropout analysis, impact and performance reports, outside evaluators, targets.",
+      "must_have": [
+        {"bullet": 25, "reason": "Tested learner progress with pre- and post-course assessments."},
+        {"bullet": 46, "reason": "Designed outcome measures for skills, credentials and jobs."},
+        {"bullet": 47, "reason": "Built the learner database tracking people from intake to follow-up."},
+        {"bullet": 48, "reason": "Wrote the yearly impact report with scores, completion and employment."},
+        {"bullet": 49, "reason": "Followed up with graduates at 3, 6 and 12 months."},
+        {"bullet": 50, "reason": "Raised completion rate, a measured result."},
+        {"bullet": 52, "reason": "Analyzed why learners dropped out and changed the schedule."},
+        {"bullet": 56, "reason": "Worked with an outside evaluator on a two-year study."},
+        {"bullet": 57, "reason": "Compared pre- and post-course scores to show skill gains."},
+        {"bullet": 58, "reason": "Set targets with funders and tracked progress monthly."}
+      ],
+      "wrong_lookalikes": [
+        {"bullet": 54, "why": "Presenting results to the board, not producing them."},
+        {"bullet": 59, "why": "Simple charts for learners and staff."},
+        {"bullet": 60, "why": "Data privacy rules, not measurement."},
+        {"bullet": 119, "why": "Reports to the board's executive committee."},
+        {"bullet": 120, "why": "Planning a strategic plan, not evaluating a program."}
+      ],
+      "injection_targets": []
+    }
+  }
+}

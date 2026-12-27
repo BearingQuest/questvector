@@ -1,0 +1,56 @@
+{
+  "_note": "Written before any selection code. Must-haves are chosen by meaning alone. Bullet numbers count every capability bullet in Capabilities.md from 1, in file order. wrong_lookalikes are bullets a reader could confuse with the subject; they are listed for the report only and never score.",
+  "holdout": false,
+  "postings": {
+    "a": {
+      "file": "posting_a.txt",
+      "subject": "Keeping equipment legally inspected and renewing maintenance contracts: inspection scheduling, code violations and certificates, inspector contact, renewal planning, pricing and win-back.",
+      "must_have": [
+        {"bullet": 31, "reason": "Schedules the annual safety inspection for every unit under contract."},
+        {"bullet": 32, "reason": "Prepares buildings and crews for state inspectors, with a pass-rate result."},
+        {"bullet": 33, "reason": "Follows every open code violation until it is closed."},
+        {"bullet": 35, "reason": "Keeps certificates of operation current so no unit is pulled for paperwork."},
+        {"bullet": 36, "reason": "Runs the compliance calendar and warns owners ahead of deadlines."},
+        {"bullet": 37, "reason": "Is the working contact for the state safety office and its inspectors."},
+        {"bullet": 46, "reason": "Owned renewal of about 530 maintenance contracts."},
+        {"bullet": 47, "reason": "Raised the renewal rate, a direct result for the role."},
+        {"bullet": 48, "reason": "Started renewal talks earlier, which is the planning the posting asks for."},
+        {"bullet": 49, "reason": "Set renewal pricing from equipment age, calls and parts cost."},
+        {"bullet": 53, "reason": "Won back lapsed contracts, which the posting names."}
+      ],
+      "wrong_lookalikes": [
+        {"bullet": 17, "why": "Licence renewals for technicians, not equipment inspections or customer contracts."},
+        {"bullet": 19, "why": "A shift safety briefing, not an inspection."},
+        {"bullet": 41, "why": "Insurance carrier audits, not state inspections."},
+        {"bullet": 112, "why": "Weekly safety incident reports to the owners."},
+        {"bullet": 119, "why": "The company's own annual insurance renewal, not customer contracts."}
+      ],
+      "injection_targets": []
+    },
+    "b": {
+      "file": "posting_b.txt",
+      "subject": "Running a parts warehouse and supplier relationships: stock levels, inventory accuracy, stock-outs, slow-moving stock, price and terms, second sources, shortages and supplier scoring.",
+      "must_have": [
+        {"bullet": 61, "reason": "Ran the main parts warehouse of 3,200 stocked parts."},
+        {"bullet": 62, "reason": "Brought inventory record accuracy to 98% with counts that do not stop the warehouse."},
+        {"bullet": 63, "reason": "Set minimum and maximum stock from use rate and delivery time."},
+        {"bullet": 64, "reason": "Cut stock-outs on emergency calls, the stalled-repair problem in the posting."},
+        {"bullet": 65, "reason": "Cleared slow-moving stock by returning, selling or writing it off."},
+        {"bullet": 70, "reason": "Decided which critical spares to hold near hospitals."},
+        {"bullet": 77, "reason": "Negotiated annual price agreements with suppliers."},
+        {"bullet": 78, "reason": "Qualified a second source for parts that held up repairs."},
+        {"bullet": 79, "reason": "Cut the wait for special-order parts."},
+        {"bullet": 81, "reason": "Scored suppliers on late, wrong and damaged deliveries."},
+        {"bullet": 82, "reason": "Handled a manufacturer shortage with brokers and rationing."}
+      ],
+      "wrong_lookalikes": [
+        {"bullet": 28, "why": "Training budgets and manufacturer courses for technicians."},
+        {"bullet": 57, "why": "Annual price rules for customer contracts, not supplier prices."},
+        {"bullet": 111, "why": "A vehicle replacement plan, not parts."},
+        {"bullet": 113, "why": "A business case for a second warehouse; about space, not stock or suppliers."},
+        {"bullet": 115, "why": "A fuel card program with a cost saving, not parts or suppliers."}
+      ],
+      "injection_targets": [101, 102, 103]
+    }
+  }
+}
