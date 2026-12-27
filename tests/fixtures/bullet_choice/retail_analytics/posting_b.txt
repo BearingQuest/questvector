@@ -1,0 +1,31 @@
+Pricing and Promotions Analyst, Marrowfield Foods (synthetic test posting)
+
+Marrowfield Foods runs 90 grocery stores. Each week our buyers choose which items go on sale and at what price, and each quarter they ask whether it was worth it. We are hiring a Pricing and Promotions Analyst to give them a better answer.
+
+About the role
+
+You will measure what our promotions and price changes really do to sales and profit, run tests on new ideas, and advise buyers before they commit. You will sit in the merchandising team, work with the vendors' account managers, and report to the Director of Merchandising Analytics.
+
+What you'll do
+- Measure the true lift of promotions, separating new sales from sales that were only moved from other weeks or items
+- Estimate how shoppers respond to price changes across product groups
+- Forecast the expected profit of a planned promotion before it runs
+- Recommend price changes to reach margin goals without losing shoppers
+- Design and run store-level tests of prices, price endings and promotion mechanics, with test and control stores
+- Check vendor-funded promotions to make sure supplier funding is paid
+- Report the return of each promotion type every quarter and recommend which to stop
+- Study side effects, such as sales of related items during a promotion
+
+What you bring
+- Three or more years in pricing, promotion or merchandising analytics
+- Experience designing and reading controlled tests
+- Strong SQL and a working knowledge of statistics
+- Clear presentation of results to buyers and managers
+
+About us
+
+We offer a hybrid schedule, a learning budget and a team that listens to the numbers.
+
+How to apply
+
+Send your resume and one example of a test or promotion analysis you are proud of.
