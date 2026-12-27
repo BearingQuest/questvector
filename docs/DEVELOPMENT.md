@@ -316,9 +316,10 @@ only: the baseline and the word match run once per posting), `--out`, `--model`,
 (loopback only), `--timeout`, `--num-ctx` (default 16384) and `--summarize FILE`.
 Results files are ignored by git (`bullet-choice-*.jsonl`); keep them outside the repo.
 
-**Context size.** Ollama may default to a 4,096-token window, and the prompt for C
-(120 bullets and a posting) is longer than that, so the script sets `num_ctx` on every
-request, refuses a prompt that could fill the window, records `prompt_eval_count`, and
+**Context size.** Ollama may default to a 4,096-token window. The prompts for C on the
+test fixtures (120 bullets and a posting) measured 2,343 to 2,804 tokens, but a larger
+dossier or a longer posting could pass 4,096 and be cut without an error, so the script
+sets `num_ctx` on every request, refuses a prompt that could fill the window, records `prompt_eval_count`, and
 stops if the server counts a prompt that leaves no room, or if `/api/ps` shows the model
 running with another window. If the server doesn't report its window, the script says so
 and records `context_confirmed: false`.
