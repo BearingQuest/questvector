@@ -5,7 +5,9 @@ docs/readme/ folder or from an allow-listed badge host. Every <picture> has an
 <img> fallback. Files in docs/readme/ are all used, stay under a size cap, and
 SVGs pass the same safety rules as the logo files. The Bearing Quest lockups
 are copies of the design-system files and are pinned by SHA-256. Each VHS tape
-writes its GIF into docs/readme/ and that GIF exists.
+writes its GIF into docs/readme/ and that GIF exists. The README keeps a
+> [!WARNING] alert that says beta, names the comparison test's model and says
+OpenAI and Gemini are tested with mocks only (AGENTS.md, accuracy of public claims).
 """
 
 from __future__ import annotations
@@ -61,6 +63,10 @@ SVG_HREF = re.compile(r"\s(?:xlink:)?href\s*=\s*(['\"])(.*?)\1", re.IGNORECASE)
 SVG_URL = re.compile(r"url\(\s*(['\"]?)(.*?)\1\s*\)", re.IGNORECASE)
 FRAGMENT = re.compile(r"#[\w.-]+")
 TAPE_OUTPUT = re.compile(r"^Output\s+(\S+)\s*$", re.MULTILINE)
+# The banner: a GitHub alert, one quoted block that starts with [!WARNING].
+WARNING_ALERT = re.compile(r"^> \[!WARNING\][ \t]*\n((?:>.*(?:\n|$))+)", re.MULTILINE)
+# The model the comparison test used (docs/validation/2026-12-comparison-rerun.md).
+COMPARISON_MODEL = "gemma4:12b-it-q4_K_M"
 
 
 class _ReadmeHtml(HTMLParser):
@@ -131,6 +137,22 @@ def _local_asset(url: str) -> Path:
     assert path.is_file(), f"{url}: file does not exist"
     assert path.suffix.lower() in ASSET_SUFFIXES, f"{url}: unexpected file type {path.suffix}"
     return path
+
+
+def _warning_alert() -> str:
+    """Return the text of the README's ``> [!WARNING]`` alert, or fail if it has none."""
+    match = WARNING_ALERT.search(_readme_text())
+    assert match, "README.md has no > [!WARNING] alert"
+    return " ".join(re.sub(r"^>\s?", "", line) for line in match.group(1).splitlines())
+
+
+def test_readme_warning_alert_states_status_and_provider_testing() -> None:
+    alert = _warning_alert()
+    assert "beta" in alert.lower(), "the WARNING alert doesn't say beta"
+    assert COMPARISON_MODEL in alert, f"the WARNING alert doesn't name {COMPARISON_MODEL}"
+    assert "OpenAI and Gemini are tested with mocks only" in alert, (
+        "the WARNING alert doesn't say OpenAI and Gemini are tested with mocks only"
+    )
 
 
 def test_readme_has_images_to_check() -> None:

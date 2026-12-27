@@ -118,8 +118,9 @@ the version CI pins:
 - **Accuracy of public claims.** The README banner and status table name
   exactly which AI providers were tested live, with which model, date and
   data, and which are tested with mocks only. Change that wording only after
-  a live run passes, and keep "proof of concept" until backlog item 1's exit
-  condition is fully met.
+  a live run passes. The label is "beta" (backlog item 1's exit condition was
+  met on 26 Dec 2026). Keep it, and keep releases marked pre-release, until
+  PRD section 7 is met.
 
 ## Human gates: agents never do these
 
