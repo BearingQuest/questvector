@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
-from confirm_send import generate_confirmed
+from confirm_send import OLLAMA_CONTEXT_ERROR, generate_confirmed, ollama_context_refusal
 from export_text import pdf_text
 
 from questvector import cli
@@ -670,3 +670,57 @@ def test_ollama_on_another_host_is_remote_in_the_window_too(tmp_path: Path) -> N
     assert preview["data"]["notice"] is None
     assert refused["ok"] is False
     assert sent["ok"] is True
+
+
+def test_a_posting_too_long_for_ollama_is_refused_in_both_steps_and_sends_nothing(
+    tmp_path: Path,
+) -> None:
+    """Backlog item 26: the window gets the refusal in the envelope, with no text echoed."""
+    workspace_dir = _workspace_with_vault(
+        tmp_path, vault.VaultData(llm_provider="ollama", llm_model="m")
+    )
+    long_jd = "ZEBRA-MARKER-7731 " + "word " * 20000
+    api = Api()
+
+    with patch("urllib.request.urlopen") as mock_urlopen:
+        preview = api.preview_narrative(str(workspace_dir), long_jd, "pass")
+        generated = api.generate_narrative(str(workspace_dir), long_jd, "pass")
+
+    mock_urlopen.assert_not_called()
+    for response in (preview, generated):
+        assert response["ok"] is False
+        assert "The job posting is too long" in response["error"]
+        assert "export without the AI summary" in response["error"]
+        assert "ZEBRA-MARKER-7731" not in json.dumps(response)
+
+
+def test_a_normal_posting_still_previews_and_sends_for_local_ollama(tmp_path: Path) -> None:
+    workspace_dir = _workspace_with_vault(
+        tmp_path, vault.VaultData(llm_provider="ollama", llm_model="m")
+    )
+    api = Api()
+
+    with patch("urllib.request.urlopen", return_value=_ollama_ok()) as mock_urlopen:
+        preview = api.preview_narrative(str(workspace_dir), _JD, "pass")
+        generated = api.generate_narrative(str(workspace_dir), _JD, "pass")
+
+    assert preview["ok"] is True
+    assert generated["ok"] is True
+    sent = json.loads(mock_urlopen.call_args.args[0].data)
+    assert sent["options"]["num_ctx"] == 16384
+
+
+def test_ollamas_own_refusal_of_a_long_prompt_reaches_the_window(tmp_path: Path) -> None:
+    """Backlog item 26: the bridge returns the refusal in the envelope, never raises."""
+    workspace_dir = _workspace_with_vault(
+        tmp_path, vault.VaultData(llm_provider="ollama", llm_model="m")
+    )
+    refusal = ollama_context_refusal()
+
+    with patch("urllib.request.urlopen", side_effect=refusal):
+        response = Api().generate_narrative(str(workspace_dir), _JD, "pass")
+
+    assert response["ok"] is False
+    assert "Ollama refused the request" in response["error"]
+    assert OLLAMA_CONTEXT_ERROR in response["error"]
+    assert "export without the AI summary" in response["error"]

@@ -18,11 +18,13 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
-from confirm_send import destination_hostname
+from confirm_send import OLLAMA_CONTEXT_ERROR, destination_hostname, ollama_context_refusal
 
 from questvector.core.llm import (
     ANTHROPIC_THINKING_OFF_MODELS,
     DEFAULT_OLLAMA_TIMEOUT,
+    OLLAMA_MAX_TOKENS,
+    OLLAMA_NUM_CTX,
     PROVIDERS,
     AnthropicNarrativeGenerator,
     GeminiNarrativeGenerator,
@@ -32,7 +34,9 @@ from questvector.core.llm import (
     OpenAINarrativeGenerator,
     ProviderSpec,
     build_narrative_prompt,
+    check_prompt_fits,
     create_narrative_generator,
+    estimate_prompt_tokens,
     is_remote,
     prepare_narrative,
     send_narrative,
@@ -661,6 +665,173 @@ def test_ollama_generate_empty_response_no_longer_guesses_model_not_pulled() -> 
             generator.generate("some prompt")
 
     assert "pulled" not in str(exc_info.value)
+
+
+# --- Ollama context window (backlog item 26, ADR-0037) -----------------------
+
+_MARKER = "ZEBRA-MARKER-7731"  # stands for posting or dossier text that must never be echoed
+_ROOM = OLLAMA_NUM_CTX - OLLAMA_MAX_TOKENS  # tokens the prompt may use
+
+
+def _sent_options(mock_urlopen: MagicMock) -> dict[str, object]:
+    options: dict[str, object] = json.loads(mock_urlopen.call_args_list[0].args[0].data)["options"]
+    return options
+
+
+def test_the_window_is_one_named_constant_of_16384() -> None:
+    assert OLLAMA_NUM_CTX == 16384
+    assert OLLAMA_MAX_TOKENS == 600
+
+
+def test_ollama_request_carries_num_ctx_and_num_predict() -> None:
+    with patch(
+        "urllib.request.urlopen", return_value=_ollama_response({"response": "ok"})
+    ) as mock_urlopen:
+        OllamaNarrativeGenerator(model="gemma4").generate("some prompt")
+
+    assert _sent_options(mock_urlopen) == {"num_ctx": OLLAMA_NUM_CTX, "num_predict": 600}
+
+
+def test_estimate_counts_each_ascii_digit_as_a_token() -> None:
+    assert estimate_prompt_tokens("1234567890") == 10
+    assert estimate_prompt_tokens("a" * 10) == 4  # 2.5 characters per token, rounded up
+    assert estimate_prompt_tokens("12 ab") == 2 + 2  # two digits; the space and letters: 3 / 2.5
+
+
+def test_estimate_counts_other_characters_by_their_utf8_bytes() -> None:
+    assert estimate_prompt_tokens("é") == 2
+    assert estimate_prompt_tokens("日本語") == 9
+    assert estimate_prompt_tokens("😀") == 4
+    assert estimate_prompt_tokens("\ud800") == 3  # a lone surrogate must not raise
+
+
+def test_a_prompt_of_digits_is_refused_where_the_same_number_of_letters_is_not() -> None:
+    count = _ROOM  # as digits it needs `count` tokens plus the separator, so it is over
+    with pytest.raises(LLMError, match="too long"):
+        check_prompt_fits("", "1" * count)
+    check_prompt_fits("", "a" * count)
+
+
+def test_a_prompt_just_under_the_limit_is_sent_and_one_character_more_is_not() -> None:
+    fits = "a" * (int(_ROOM * 2.5) - 2)  # with the two newlines, exactly _ROOM tokens
+    assert estimate_prompt_tokens(f"\n\n{fits}") == _ROOM
+    with patch(
+        "urllib.request.urlopen", return_value=_ollama_response({"response": "ok"})
+    ) as mock_urlopen:
+        assert OllamaNarrativeGenerator(model="m").generate(fits, system_prompt="") == "ok"
+    mock_urlopen.assert_called_once()
+
+    with patch("urllib.request.urlopen") as never, pytest.raises(LLMError, match="too long"):
+        OllamaNarrativeGenerator(model="m").generate(fits + "a", system_prompt="")
+    never.assert_not_called()
+
+
+def test_the_generator_refuses_a_prompt_that_cannot_fit_and_sends_nothing() -> None:
+    long_prompt = f"{_MARKER} " + "word " * 20000
+    with (
+        patch("urllib.request.urlopen") as mock_urlopen,
+        pytest.raises(LLMError, match="job posting is too long") as exc_info,
+    ):
+        OllamaNarrativeGenerator(model="m").generate(long_prompt)
+
+    mock_urlopen.assert_not_called()
+    message = str(exc_info.value)
+    assert f"{OLLAMA_NUM_CTX:,}" in message
+    assert "up to about" in message
+    assert "export without the AI summary" in message
+    assert _MARKER not in message
+    assert _MARKER not in json.dumps(exc_info.value.context)
+
+
+def test_prepare_narrative_refuses_a_posting_that_cannot_fit_before_any_preview() -> None:
+    with (
+        patch("urllib.request.urlopen") as mock_urlopen,
+        pytest.raises(LLMError, match="job posting is too long") as exc_info,
+    ):
+        prepare_narrative(
+            "ollama",
+            api_key=None,
+            model="m",
+            host=None,
+            timeout=None,
+            dossier_context=f"Ran AWS {_MARKER}",
+            job_description=f"{_MARKER} " + "word " * 20000,
+        )
+
+    mock_urlopen.assert_not_called()
+    assert _MARKER not in str(exc_info.value)
+
+
+def test_prepare_narrative_accepts_a_normal_posting_for_ollama() -> None:
+    request, _generator = prepare_narrative(
+        "ollama",
+        api_key=None,
+        model="m",
+        host=None,
+        timeout=None,
+        dossier_context="Ran AWS",
+        job_description="Looking for AWS experience",
+    )
+    assert request.provider_id == "ollama"
+
+
+def test_the_prepare_time_check_leaves_remote_providers_alone() -> None:
+    with patch("questvector.core.llm.AnthropicNarrativeGenerator"):
+        request, _generator = prepare_narrative(
+            "anthropic",
+            api_key="sk-fake",
+            model=None,
+            host=None,
+            timeout=None,
+            dossier_context="Ran AWS",
+            job_description="word " * 20000,
+        )
+    assert request.remote is True
+
+
+def test_the_prepare_time_check_and_the_generator_use_the_same_function() -> None:
+    # Same text, same room: whatever prepare accepts the generator accepts, and the reverse.
+    for size in (_ROOM * 3, _ROOM * 4):
+        prompt = "a" * size
+        with pytest.raises(LLMError) as prepared:
+            check_prompt_fits("", prompt)
+        with patch("urllib.request.urlopen") as mock_urlopen, pytest.raises(LLMError) as generated:
+            OllamaNarrativeGenerator(model="m").generate(prompt, system_prompt="")
+        mock_urlopen.assert_not_called()
+        assert str(prepared.value) == str(generated.value)
+
+
+def test_ollamas_own_refusal_of_a_long_prompt_is_explained_with_what_to_do() -> None:
+    with (
+        patch("urllib.request.urlopen", side_effect=ollama_context_refusal()),
+        pytest.raises(LLMError, match="longer than the context length available") as exc_info,
+    ):
+        OllamaNarrativeGenerator(model="m").generate("some prompt")
+
+    message = str(exc_info.value)
+    assert OLLAMA_CONTEXT_ERROR in message
+    assert "No summary was made" in message
+    assert "export without the AI summary" in message
+    assert "HTTP" not in message  # the status was not recorded, so none is claimed
+    assert exc_info.value.context["ollama_error"] == OLLAMA_CONTEXT_ERROR
+
+
+def test_ollamas_refusal_is_explained_when_it_comes_back_in_the_reply_body() -> None:
+    body = {"error": OLLAMA_CONTEXT_ERROR}
+    with (
+        patch("urllib.request.urlopen", return_value=_ollama_response(body)),
+        pytest.raises(LLMError, match="export without the AI summary"),
+    ):
+        OllamaNarrativeGenerator(model="m").generate("some prompt")
+
+
+def test_other_ollama_errors_keep_their_own_message() -> None:
+    error = _ollama_http_error(500, b'{"error":"something else broke"}')
+    with (
+        patch("urllib.request.urlopen", side_effect=error),
+        pytest.raises(LLMError, match=r"HTTP 500\): something else broke"),
+    ):
+        OllamaNarrativeGenerator(model="m").generate("some prompt")
 
 
 # --- Provider registry / factory --------------------------------------------

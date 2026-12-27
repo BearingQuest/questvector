@@ -12,7 +12,12 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
-from confirm_send import answer_confirmation, destination_hostname
+from confirm_send import (
+    OLLAMA_CONTEXT_ERROR,
+    answer_confirmation,
+    destination_hostname,
+    ollama_context_refusal,
+)
 from export_text import docx_text, pdf_text
 
 from questvector import __version__, cli
@@ -1274,3 +1279,62 @@ def test_loopback_ollama_sends_without_asking_and_says_so(
     assert "is on this machine: nothing leaves it." in err
     assert "[y/N]" not in err
     assert "Nothing has been sent yet" not in err
+
+
+def test_a_posting_too_long_for_ollama_is_refused_before_the_question_and_writes_no_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Backlog item 26: a refused request shows no preview, asks nothing, sends nothing."""
+    for case, data in enumerate((_OLLAMA_LOOPBACK, _OLLAMA_LAN)):
+        case_dir = tmp_path / f"case{case}"
+        case_dir.mkdir()
+        workspace_dir, jd_path = _narrative_workspace(case_dir, monkeypatch, capsys, data)
+        jd_path.write_text("AWS Terraform ZEBRA-MARKER-7731 " + "word " * 20000, encoding="utf-8")
+        answer_confirmation(monkeypatch, "y\n")
+
+        with patch("urllib.request.urlopen") as mock_urlopen:
+            exit_code = cli.main(_narrative_args(workspace_dir, jd_path))
+
+        err = capsys.readouterr().err
+        assert exit_code == 1
+        mock_urlopen.assert_not_called()
+        assert "[QV] ERROR: The job posting is too long" in err
+        assert "export without the AI summary" in err
+        assert "ZEBRA-MARKER-7731" not in err
+        assert "[y/N]" not in err
+        assert "Nothing has been sent yet" not in err
+        assert not list((workspace_dir / "bundles").glob("*"))
+
+
+def test_an_export_without_narrative_ignores_the_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Backlog item 26: a long posting only matters to the AI summary, not to the export."""
+    workspace_dir, jd_path = _narrative_workspace(tmp_path, monkeypatch, capsys, _OLLAMA_LOOPBACK)
+    jd_path.write_text("AWS Terraform " + "word " * 20000, encoding="utf-8")
+
+    with patch("urllib.request.urlopen") as mock_urlopen:
+        exit_code = cli.main(_narrative_args(workspace_dir, jd_path)[:-1])
+
+    assert exit_code == 0
+    mock_urlopen.assert_not_called()
+    assert (workspace_dir / "bundles" / "out.pdf").exists()
+
+
+def test_ollamas_own_refusal_of_a_long_prompt_is_shown_clearly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Backlog item 26: a model with a smaller window refuses; the user is told what to do."""
+    workspace_dir, jd_path = _narrative_workspace(tmp_path, monkeypatch, capsys, _OLLAMA_LOOPBACK)
+    answer_confirmation(monkeypatch, "", tty=False)
+    refusal = ollama_context_refusal()
+
+    with patch("urllib.request.urlopen", side_effect=refusal):
+        exit_code = cli.main(_narrative_args(workspace_dir, jd_path))
+
+    err = capsys.readouterr().err
+    assert exit_code == 1
+    assert "[QV] ERROR: Ollama refused the request" in err
+    assert OLLAMA_CONTEXT_ERROR in err
+    assert "export without the AI summary" in err
+    assert not list((workspace_dir / "bundles").glob("*"))

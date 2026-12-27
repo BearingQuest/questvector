@@ -357,7 +357,8 @@ def check_fits(system: str, prompt: str, num_ctx: int, label: str) -> int:
     if estimate + NUM_PREDICT > WINDOW_SHARE * num_ctx:
         raise ContextError(
             f"{label}: the prompt may need up to {estimate} tokens, too close to the "
-            f"{num_ctx}-token window (it would be cut without an error). Raise --num-ctx."
+            f"{num_ctx}-token window (it could be refused, or cut on an older Ollama). "
+            "Raise --num-ctx."
         )
     return estimate
 
@@ -366,12 +367,13 @@ def check_not_cut(completion: Completion, num_ctx: int, label: str) -> None:
     """Refuse a result whose reported prompt size leaves no room in the window.
 
     Raises:
-        ContextError: If the server's own prompt count (cached tokens included) plus the
-            room kept for the reply reaches ``num_ctx``.
+        ContextError: If the server's own prompt count plus the room kept for the reply
+            reaches ``num_ctx``. The count already includes the tokens read from the
+            server's cache, so those are not added again.
     """
     if completion.prompt_eval_count is None:
         return
-    used = completion.prompt_eval_count + (completion.prompt_eval_cached_count or 0)
+    used = completion.prompt_eval_count
     if used + NUM_PREDICT >= num_ctx:
         raise ContextError(
             f"{label}: the server counted {used} prompt tokens in a {num_ctx}-token window; "
