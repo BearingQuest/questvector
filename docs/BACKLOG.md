@@ -925,9 +925,18 @@ after a result is seen. The ADR-0036 measurement on `tests/fixtures/combined_cla
 is not rerun for this: those dossiers have exactly 20 bullets, so their prompts do
 not change.
 
-After stage 2: that measurement meets the bar and the comparison test passes
-again, and PRD R31 moves from Partly built to Built. Until then it stays Partly
-built.
+**The 32-summary measurement passed (27 Dec 2026, commit 75d3e42, run by the owner;
+[results](validation/2026-12-bullet-choice-summaries.md)).** 0 of 32 had a
+joined-fact error (main 0 of 16, holdout 0 of 16; the bar was at most 1) and 32 of
+32 covered the posting's main subject (the bar was at least 30). Scored by Claude
+with the owner's rules, not independently checked; 0 of 32 leaves a true rate of up
+to about 9% at 95% confidence. The model chose all 20 bullets in every run. The
+bar did not cover one defect it found: 2 of 32 summaries have a garbled sentence
+(item 27).
+
+**Still open: the comparison test.** It must pass again on the owner's past
+applications, and then PRD R31 moves from Partly built to Built. Until then it
+stays Partly built.
 
 ## 26. Give Ollama a context window and refuse a prompt that won't fit
 ✅ Done 26 Dec 2026 ([ADR-0037](decisions/0037-ollama-context-window.md)). Found
@@ -981,3 +990,19 @@ Constraints, kept:
   the preview shows ([ADR-0034](decisions/0034-show-and-confirm-what-is-sent.md)).
 - Remote providers are unaffected.
 - Item 25's stage 2 depends on it.
+
+## 27. A garbled sentence in about 1 summary in 16
+Found 27 Dec 2026 in the 32-summary measurement of item 25
+([results](validation/2026-12-bullet-choice-summaries.md)). 2 of 32 summaries
+from the local model (`gemma4:12b-it-q4_K_M`) have a garbled sentence: "I and
+owned the renewal ...", "I and added a prediction range ...". The facts are
+right, and none of the output checks (ADR-0032, ADR-0036) flags it. It is outside
+item 25's bar and did not change that result.
+
+Open questions, nothing decided:
+- Whether to detect it (for example a sentence in which "I" is followed by "and"),
+  and whether to flag it for review, as the other checks do, or to ask the model
+  again.
+- Whether it comes from the prompt, the model or both, and whether it happens on
+  other models. Only one local model was run.
+- It appeared in 2 of 32, so it is a small sample: the true rate is not known.

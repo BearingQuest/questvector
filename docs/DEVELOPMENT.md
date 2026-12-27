@@ -324,7 +324,7 @@ It runs on the same 120-bullet dossiers, because the `combined_claims` dossiers 
 saved line holds the commit and the versions, the chosen bullet numbers, the rule that chose
 them (`ai`, or `word_match` with a `reason`), the share of the answer key's must-have bullets
 inside them, the text sent and both prompts, the raw reply, the cleaned summary and the
-flags. The default is 4 runs of each of the 8 postings: 32 summaries, about an hour, with the
+flags. The default is 4 runs of each of the 8 postings: 32 summaries, about half an hour (the 27 Dec 2026 run took about 26 minutes, median 49 seconds per summary), with the
 holdout's 16 in their own file and only counts on the terminal. The pass bar is in backlog
 item 25.
 
