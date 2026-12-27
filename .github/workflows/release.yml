@@ -164,7 +164,7 @@ jobs:
 
       # Draft only: the owner publishes it by hand. --verify-tag stops gh from
       # creating a tag that doesn't exist. --prerelease stays while the README
-      # banner says proof of concept (backlog item 1's exit condition).
+      # banner says beta (until PRD section 7 is met).
       - name: Create draft release
         run: >-
           gh release create "$GITHUB_REF_NAME"

@@ -53,6 +53,9 @@ or drift. Known starting points:
   passes, the README drops "proof of concept" and says what was verified,
   without claiming production or real-world use. Providers tested only with
   simulated responses stay labeled that way.
+  **Met 26 Dec 2026:** the rerun passed all four criteria
+  ([results](validation/2026-12-comparison-rerun.md)); the README now says
+  "beta".
 - **Vault.** ✅ Done under item 13 (28 Oct 2026,
   [ADR-0015](decisions/0015-pbkdf2-1m-iterations-vault-v2.md)). Review key
   derivation, file permissions, and how the passphrase or key is supplied
@@ -161,6 +164,11 @@ errors); passed C1, C2 and C4. Results are in
 [`docs/validation/2026-12-comparison.md`](validation/2026-12-comparison.md). The
 README banner and status table are unchanged, and "proof of concept" stays. The
 exit condition stays open until a rerun passes after item 22.
+
+**Rerun 26 Dec 2026** (commit 0fa96cb): passed C1 to C4, 0 guardrail flags
+([results](validation/2026-12-comparison-rerun.md)). The exit condition is
+met, and the README now says "beta" in place of "proof of concept". Releases
+stay pre-release until PRD section 7 is met, which now includes item 25.
 
 ## 2. GitHub configuration, modeled on risk-trainer
 ✅ Done 18 Oct 2026 ([ADR-0011](decisions/0011-github-security-baseline.md)):
@@ -394,7 +402,7 @@ as models.
   (pywebview's platform dependencies; Python 3.14 requirement).
 - Privacy documentation: a short threat model for local data and the vault.
 - Accuracy of public claims: the README, spec, and resume wording ("142-test
-  automated suite," "proof of concept") should stay consistent as this
+  automated suite," "beta") should stay consistent as this
   changes.
 - Remaining issue templates and the contributing guide, now that CI works.
 - Whether the Web Cockpit roadmap stays in the README or moves to its own
@@ -786,9 +794,9 @@ ATS" stays open.
 ## 22. Findings from the comparison test (4 Dec 2026)
 From the item 1 exit-condition test
 ([results](validation/2026-12-comparison.md)); it failed C3. Three parts, decided
-together where noted. **Status, 23 Dec 2026: parts 1 and 3 built
-([ADR-0036](decisions/0036-combined-claim-guard.md)), the rerun pending; part 2
-done.**
+together where noted. **Status, 26 Dec 2026: done. Parts 1 and 3 built
+([ADR-0036](decisions/0036-combined-claim-guard.md)), part 2 done, and the rerun
+passed ([results](validation/2026-12-comparison-rerun.md)).**
 1. **Combined-claim check for summaries.** Built 23 Dec 2026 (ADR-0036), both
    ways: a stricter prompt (each claim from one excerpt, no invented cause,
    no invented "part of", excerpts labelled `[E1]`, `[E2]` ...) and a
@@ -810,8 +818,9 @@ done.**
    most of the work. Cost: summaries stay close to the dossier's wording and read more
    plainly. The bar for moving on (at most 1 summary in 30 with a joined-fact error, and
    the check flags it) is met by the prompt; the check had nothing to flag.
-   **Still to do:** rerun the comparison test with the same criteria. The item 1 exit
-   condition is met only if that rerun passes; PRD R14 stays Partly built until then.
+   **Rerun 26 Dec 2026: passed** C1 to C4 with the same criteria, 5 of 5 summaries
+   with zero errors and 0 flags ([results](validation/2026-12-comparison-rerun.md)).
+   The item 1 exit condition is met and PRD R14 is Built.
 2. **"stakeholders" reported missing in 3 of 5 jobs.** **Done 23 Dec 2026, no
    code change.** The owner checked: the phrase was missing from the owner's
    dossier, not from the matcher, and the owner has added it.
@@ -845,3 +854,25 @@ The ATS rules for the resume style are fixed today. Before building, settle:
 - **Which rules a template may change.**
 - **Which rules stay fixed,** so a resume still parses and passes
   `qv check-export` whatever the template says.
+
+## 25. Send the bullets that match the job
+Decided 26 Dec 2026; before the first full release (PRD R31, section 7). Found
+in the comparison test rerun ([results](validation/2026-12-comparison-rerun.md)):
+in 2 of 5 jobs the summary was accurate but missed the job's main subject.
+`dossier_context_for_prompt` (`questvector/core/llm.py`) sends the first 20
+capability bullets in file order (`NARRATIVE_CAPABILITIES_SENT`), whatever the
+posting asks for. Before building, settle:
+- **How bullets are ranked.** Standard library only, reusing the matcher's
+  normalization (`normalize_text`, ADR-0027).
+- **Ties, and postings that match little.** What is sent when few or no
+  bullets match.
+- **The limit of 20.** Whether it stays, and why.
+
+Constraints:
+- What is sent must still be exactly what the preview shows
+  ([ADR-0034](decisions/0034-show-and-confirm-what-is-sent.md)) and what the
+  output check compares against.
+- It changes what the model sees, so the
+  [ADR-0036](decisions/0036-combined-claim-guard.md) measurements and the
+  comparison test must be run again afterward.
+- Chronology, Impact and `Contact.md` are still never sent.

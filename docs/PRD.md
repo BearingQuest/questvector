@@ -4,8 +4,8 @@
 |---|---|
 | Product | QuestVector: the Python desktop build (`qv` CLI and desktop app), and the planned browser app ([ADR-0016](decisions/0016-browser-app-static-pages.md)) |
 | Owner | Dusten Harrison |
-| Version | 0.4 — 23 Dec 2026 (records the owner's review: DOCX is the default export (R8); mobile browsers are not planned (G8); R4 points to the matcher and its ADRs; the backlog references in R5 and R19 are corrected; R14 is Partly built, with a planned check for combined claims (backlog item 22); the ATS rules stay fixed (R9, backlog item 24); new R30 records how releases work; section 6 Portability and Accessibility and the first-release conditions in section 7 are updated (backlog items 22 to 24)); 0.3 — 23 Dec 2026 (marks R9 and R10 (ADR-0032), R13 (ADR-0034), R14 (ADR-0032), R20 (ADR-0011, ADR-0021, ADR-0022) and R29 (ADR-0031) Built; R4's rules follow ADR-0027 and ADR-0033; R15 records the Anthropic live run (backlog item 8); section 6 Testability and three section 8 questions record their answers); 0.2 — 28 Oct 2026 (adds the browser app); 0.1 — 15 Oct 2026 (first PRD, written after the 1.0.0 build) |
-| Status | Owner reviewed 23 Dec 2026: sections 1 to 4 read in full; sections 5 to 8 reviewed through a list of findings and the owner's decisions on them |
+| Version | 0.5 — 26 Dec 2026 (records the comparison test rerun that passed: R14 is Built; section 7 condition 1 says item 22 and the rerun are done and adds backlog item 25; new R31, Planned, for sending the bullets that match the job); 0.4 — 23 Dec 2026 (records the owner's review: DOCX is the default export (R8); mobile browsers are not planned (G8); R4 points to the matcher and its ADRs; the backlog references in R5 and R19 are corrected; R14 is Partly built, with a planned check for combined claims (backlog item 22); the ATS rules stay fixed (R9, backlog item 24); new R30 records how releases work; section 6 Portability and Accessibility and the first-release conditions in section 7 are updated (backlog items 22 to 24)); 0.3 — 23 Dec 2026 (marks R9 and R10 (ADR-0032), R13 (ADR-0034), R14 (ADR-0032), R20 (ADR-0011, ADR-0021, ADR-0022) and R29 (ADR-0031) Built; R4's rules follow ADR-0027 and ADR-0033; R15 records the Anthropic live run (backlog item 8); section 6 Testability and three section 8 questions record their answers); 0.2 — 28 Oct 2026 (adds the browser app); 0.1 — 15 Oct 2026 (first PRD, written after the 1.0.0 build) |
+| Status | Owner reviewed 23 Dec 2026 (version 0.4): sections 1 to 4 read in full; sections 5 to 8 reviewed through a list of findings and the owner's decisions on them. Version 0.5 was edited on 26 Dec 2026 to record the rerun; the owner has not reviewed it in full |
 | Build path | AI-directed. Requirements came from a Google Gemini brainstorming session; Claude built 1.0.0 from them. Changes go through a branch and pull request with CI checks; the owner approves every merge. |
 | Cost constraint | $0 beyond the owner's Claude subscription: no paid APIs, no paid hosting (the browser app's static GitHub Pages site is free for a public repository) |
 | Related documents | `docs/QuestVector_Spec.pdf` (how 1.0.0 worked; out of date in places, see backlog item 3), `docs/decisions/` (why), `docs/BACKLOG.md` (planned work), `CHANGELOG.md` (what changed) |
@@ -287,7 +287,7 @@ Acceptance criteria use EARS-style phrasing.
   what matches the previewed content. A loopback Ollama host needs no
   confirmation.
 
-**R14 — Accuracy guardrails.** **Partly built.**
+**R14 — Accuracy guardrails.** **Built.**
 - The narrative prompt SHALL instruct the model to output one first-person
   summary paragraph only, to use only facts in the supplied dossier text, to
   add no titles, metrics, numbers, dates, durations, employers, or
@@ -315,10 +315,12 @@ Acceptance criteria use EARS-style phrasing.
   checks a part of a sentence, not the whole sentence; its accepted wrong flags
   and misses are in ADR-0036 and are pinned by tests. The check is a review
   aid: it can say two lines are joined, not that the claim is false. **Built.**
-- Still open (backlog item 22): the 4 Dec 2026 comparison test must be rerun
-  with the same criteria and pass before R14 is Built. Until then the 4 Dec
-  failure (2 summaries in 5 with a joined-fact error,
-  `docs/validation/2026-12-comparison.md`) stands.
+- The comparison test was rerun with the same criteria on 26 Dec 2026 and
+  passed all four (5 of 5 summaries with zero errors, 0 flags; one person, one
+  local model, one run per job, not real-world use):
+  `docs/validation/2026-12-comparison-rerun.md`. The 4 Dec failure (2
+  summaries in 5 with a joined-fact error,
+  `docs/validation/2026-12-comparison.md`) is the run it answers.
 
 **R15 — Live provider testing at no cost.** **Partly built.**
 - The test suite SHALL include opt-in live tests, skipped by default, for at
@@ -335,6 +337,18 @@ Acceptance criteria use EARS-style phrasing.
   (`claude-sonnet-5-5`, synthetic data, included API credits) passed on
   5 Nov 2026.
 - Planned: a live run against Gemini on Google AI Studio's free tier.
+
+**R31 — Send the bullets that match the job.** **Planned** (backlog item 25,
+decided 26 Dec 2026; before the first full release).
+- The system SHALL choose the capability bullets sent for a narrative by how
+  well they match the job posting, not by their order in the file. Today it
+  sends the first 20 in file order (`dossier_context_for_prompt`).
+- The text sent SHALL be exactly the text the preview shows (R13) and the text
+  the output check compares against (R14).
+- Chronology, Impact and `Contact.md` SHALL never be sent.
+- WHEN the selection changes, THEN the ADR-0036 measurements and the
+  comparison test SHALL be run again, and pass, before the change is called
+  done.
 
 ### 5.6 Vault
 
@@ -502,7 +516,10 @@ phase f).
 
 1. Backlog item 22 is fixed, and a rerun of the comparison test
    (`docs/validation/2026-12-comparison.md`) passes all four criteria (C1 to
-   C4). Deferred past the first full release (decided 23 Dec 2026):
+   C4): both done, 26 Dec 2026
+   (`docs/validation/2026-12-comparison-rerun.md`). Backlog item 25 (R31)
+   must also be built, and the comparison test must pass again after it.
+   Deferred past the first full release (decided 23 Dec 2026):
    - R19, interface testing (backlog items 6 and 15).
    - The Gemini live run in R15.
    - R5, the worked example (backlog item 15).

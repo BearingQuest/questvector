@@ -17,14 +17,14 @@
 <p align="center">
   <a href="https://github.com/BearingQuest/questvector/actions/workflows/tests.yml"><img alt="Tests status" src="https://github.com/BearingQuest/questvector/actions/workflows/tests.yml/badge.svg?branch=main"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/BearingQuest/questvector"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/BearingQuest/questvector/badge"></a>
-  <img alt="Status: proof of concept" src="https://img.shields.io/badge/status-proof_of_concept-7A4A00">
+  <img alt="Status: beta" src="https://img.shields.io/badge/status-beta-7A4A00">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-1B365D"></a>
   <img alt="Python 3.14" src="https://img.shields.io/badge/python-3.14-1B365D">
   <a href="CONTRIBUTING_TEMPLATES.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg"></a>
 </p>
 
 > [!WARNING]
-> This is a proof of concept project. Narrative generation has been tested live only with Ollama (gemma4:12b-it-q4_K_M) and Anthropic (claude-sonnet-5-5, 5 Nov 2026, synthetic data); OpenAI and Gemini are tested with mocks only. Use at your own risk.
+> This is beta software. On 26 Dec 2026 it passed a [comparison test](docs/validation/2026-12-comparison-rerun.md) on 5 of the owner's past job applications, using a local Ollama model (gemma4:12b-it-q4_K_M). That is one person and one model, not real-world use. Narrative generation has also run live with Anthropic (claude-sonnet-5-5, 5 Nov 2026, synthetic data), before the current prompt; OpenAI and Gemini are tested with mocks only. AI summaries can be wrong or miss the point of the job, so read them before you use them. Use at your own risk.
 
 *Command your job search with a local-only, privacy-first career flight deck. Score your career history against job descriptions, find the gaps, and own your career data.*
 
@@ -53,7 +53,7 @@ This repo describes **two** ways to run QuestVector, but only one of them has be
 
 | | Python Desktop (this build) | Browser app |
 |---|---|---|
-| **Status** | ✅ Implemented and runs today; unit-tested with simulated AI providers; narrative generation tested live with Ollama (gemma4:12b-it-q4_K_M) and Anthropic (claude-sonnet-5-5, 5 Nov 2026, synthetic data); OpenAI and Gemini tested with mocks only | 🚧 Planned — no code exists yet ([ADR-0016](docs/decisions/0016-browser-app-static-pages.md)) |
+| **Status** | ✅ Implemented and runs today (beta); unit-tested with simulated AI providers; passed a [comparison test](docs/validation/2026-12-comparison-rerun.md) on 5 of the owner's past applications on 26 Dec 2026 (local Ollama, gemma4:12b-it-q4_K_M; one person, one model, not real-world use); narrative generation also run live with Anthropic (claude-sonnet-5-5, 5 Nov 2026, synthetic data), before the current prompt; OpenAI and Gemini tested with mocks only | 🚧 Planned — no code exists yet ([ADR-0016](docs/decisions/0016-browser-app-static-pages.md)) |
 | Stack | Pure Python core + `qv` CLI + pywebview shell | The same Python core, running in the browser through Pyodide; static files only |
 | Distribution | Wheel from [GitHub Releases](https://github.com/BearingQuest/questvector/releases), or clone; `pip install` (Python 3.14) and run locally | This repository's GitHub Pages site, deployed only from the owner's release tags (see [Roadmap](#-roadmap-browser-app-not-yet-built) below) |
 | Storage | Local filesystem + AES-256-GCM encrypted vault file | A folder you choose (Chrome; Edge expected but not yet tested) or the browser's own storage (Safari, Firefox) |
@@ -74,7 +74,7 @@ Requires **Python 3.14** (on macOS: `brew install python@3.14`).
 
 ### Install from a release
 
-Releases are marked **pre-release** while this is a proof of concept. Download the wheel (`questvector-<version>-py3-none-any.whl`) and `SHA256SUMS` from the [Releases page](https://github.com/BearingQuest/questvector/releases), then check them in the folder you downloaded to:
+Releases stay marked **pre-release** until the conditions in [PRD section 7](docs/PRD.md#7-definition-of-done-for-the-first-full-non-pre-release-release) are met. Download the wheel (`questvector-<version>-py3-none-any.whl`) and `SHA256SUMS` from the [Releases page](https://github.com/BearingQuest/questvector/releases), then check them in the folder you downloaded to:
 
 ```bash
 shasum -a 256 -c SHA256SUMS --ignore-missing     # the wheel matches the published checksum
