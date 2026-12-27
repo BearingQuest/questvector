@@ -316,8 +316,9 @@ def _cmd_export(args: argparse.Namespace) -> int:
             raise LLMError(
                 "No LLM provider configured yet -- run 'qv vault set-key --provider <name>' first"
             )
-        # Which bullets are sent is decided first: a local model may be asked, which can
-        # take about a minute, and the summary request is built from the answer (ADR-0038).
+        # Which bullets are sent is decided first: a local model may be asked, which with the
+        # summary can take several minutes, and the summary request is built from the answer
+        # (ADR-0038).
         bullet_choice = choose_bullets(
             dossier,
             job_description.raw_text,

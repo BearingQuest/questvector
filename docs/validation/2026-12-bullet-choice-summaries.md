@@ -25,7 +25,7 @@ Scored by Claude with the owner's rules, not independently checked.
 - **0 of 32 is not proof of zero.** With 32 summaries, a true rate of up to about 9% is still consistent with 0 errors seen, at 95% confidence.
 - **Who chose the bullets.** The model chose all 20 bullets in all 32 runs. Word match was never the fallback and filled no place.
 - **Flags.** The output check raised 2 flags in all, both false: it flagged "prepared" where the summary said "wrote".
-- **Time.** Median 49 seconds per summary (the choice and the summary together), range 16 to 99 seconds, about 26 minutes for the 32.
+- **Time.** Median 49 seconds per summary (the choice and the summary together), range 16 to 99 seconds, about 26 minutes for the 32. **These timings are from synthetic data.** A real dossier took longer: the owner's own 122-bullet dossier, run in the desktop window on 27 Dec 2026, took several minutes for one summary. Its choice prompt was about twice the size of the fixtures' (2,300 to 2,800 tokens) and over 4,096 tokens, so it needed the 16,384-token window from [ADR-0037](../decisions/0037-ollama-context-window.md). Do not use the 49 seconds to predict a real run.
 
 ## A known defect, outside the bar
 

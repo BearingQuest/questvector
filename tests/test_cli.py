@@ -1397,9 +1397,9 @@ def test_local_ollama_with_a_long_dossier_chooses_first_and_summarizes_those_bul
     assert "duty number 10" not in prompt and "duty number 01" not in prompt
     assert checked == ["\n".join(wanted)]
     # The wait is announced before the first request is sent, and the rule is said afterwards.
-    assert told[0].startswith("choice|") and "about a minute" in told[0]
+    assert told[0].startswith("choice|") and "several minutes" in told[0]
     assert told[1].startswith("summary|") and "chosen by the local AI model" in told[1]
-    assert err.index("about a minute") < err.index("chosen by the local AI model")
+    assert err.index("several minutes") < err.index("chosen by the local AI model")
 
 
 def test_the_json_names_the_rule_and_lists_the_chosen_bullet_numbers(

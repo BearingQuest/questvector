@@ -369,7 +369,9 @@ the 32-summary measurement passed on 27 Dec 2026 (`docs/validation/2026-12-bulle
   the output check compares against (R14). A local preview calls no model and shows
   only the request that is sent first. **Built.**
 - The user SHALL be told which rule chose the bullets (the CLI, `qv export --json` and the
-  window), never in the exported file. **Built.**
+  window), never in the exported file. The choice and the summary together can take
+  several minutes on a local model, so the CLI says so first and the window names both steps
+  with the elapsed time and turns Generate Narrative off while the request runs. **Built.**
 - Chronology, Impact and `Contact.md` SHALL never be sent. **Built.**
 - WHEN the selection changes, THEN the ADR-0036 measurements and the
   comparison test SHALL be run again, and pass, before the change is called

@@ -764,7 +764,8 @@ def test_a_local_preview_calls_no_model_and_shows_only_the_request_that_will_go_
     shown = preview["data"]
     assert shown["pending_choice"] is True and shown["bullet_choice"] is None
     assert shown["remote"] is False and shown["token"] == ""
-    assert "about a minute" in shown["notice"] and "30 capability bullets" in shown["notice"]
+    assert "several minutes" in shown["notice"] and "30 capability bullets" in shown["notice"]
+    assert "about a minute" not in shown["notice"]
     assert "Dossier excerpts:" not in shown["user_prompt"]  # not the summary prompt
     assert "\n30. Ran AWS Terraform platform number 30" in shown["user_prompt"]
 

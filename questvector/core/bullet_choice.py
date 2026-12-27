@@ -383,7 +383,7 @@ def choose_bullets(
         host: The configured Ollama host, or ``None`` for the default.
         timeout: The Ollama timeout in seconds, or ``None`` for the default.
         on_start: Called with a sentence just before the first request is sent, which can take
-            about a minute.
+            several minutes (with the summary, on a local model).
 
     Returns:
         The choice. See :func:`select_without_model` for when no request is made.
@@ -410,7 +410,8 @@ def choose_bullets(
     if on_start is not None:
         on_start(
             f"Choosing the best {PICKS} of {len(texts)} capability bullets with the local model "
-            f"at {destination}. They go only to this machine. This can take about a minute."
+            f"at {destination}. They go only to this machine. The choice and the summary "
+            "together can take several minutes on a local model."
         )
     try:
         reply = generator.ask_on_this_machine(system, user, max_tokens=NUM_PREDICT)

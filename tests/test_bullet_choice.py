@@ -371,7 +371,7 @@ def test_the_message_says_which_rule_chose_and_why(big: Dossier, posting: str) -
 def test_the_wait_is_announced_before_the_first_request_is_sent(
     monkeypatch: pytest.MonkeyPatch, big: Dossier, posting: str
 ) -> None:
-    """R31: the first request can take about a minute, so the user is told before it starts."""
+    """R31: the choice and the summary can take several minutes, so the user is told first."""
     order: list[str] = []
     fake = FakeOllama(choice=numbers(1)).install(monkeypatch)
     real_open = urllib.request.OpenerDirector.open
@@ -385,7 +385,8 @@ def test_the_wait_is_announced_before_the_first_request_is_sent(
     choose_bullets(big, posting, **LOCAL, on_start=lambda message: order.append(message))
 
     assert order[0].startswith("Choosing the best 20 of 120 capability bullets")
-    assert "about a minute" in order[0] and "only to this machine" in order[0]
+    assert "several minutes" in order[0] and "only to this machine" in order[0]
+    assert "about a minute" not in order[0]
     assert order[1:] == ["request"] and len(fake.requests) == 1
 
 

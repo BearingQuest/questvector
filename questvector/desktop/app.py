@@ -473,7 +473,8 @@ class Api:
             "notice": (
                 f"Ollama at {destination} is on this machine: nothing leaves it. Your "
                 f"{len(dossier.capabilities)} capability bullets go to it first, to choose "
-                "the best 20; this can take about a minute. The summary request is built from "
+                "the best 20, then the summary is written from them; together they can take "
+                "several minutes on a local model. The summary request is built from "
                 "that answer."
             ),
             "token": "",
