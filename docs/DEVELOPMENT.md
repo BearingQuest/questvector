@@ -317,12 +317,16 @@ only: the baseline and the word match run once per posting), `--out`, `--model`,
 Results files are ignored by git (`bullet-choice-*.jsonl`); keep them outside the repo.
 
 **Context size.** Ollama may default to a 4,096-token window. The prompts for C on the
-test fixtures (120 bullets and a posting) measured 2,343 to 2,804 tokens, but a larger
-dossier or a longer posting could pass 4,096 and be cut without an error, so the script
-sets `num_ctx` on every request, refuses a prompt that could fill the window, records `prompt_eval_count`, and
-stops if the server counts a prompt that leaves no room, or if `/api/ps` shows the model
-running with another window. If the server doesn't report its window, the script says so
-and records `context_confirmed: false`.
+test fixtures (120 bullets and a posting) measured 2,343 to 2,804 tokens, so a larger
+dossier or a longer posting could pass 4,096. On Ollama 0.40.25 a prompt longer than the
+window is refused with an error, not cut (tested on 26 Dec 2026); other versions were not
+tested and are reported to cut it silently. So the script sets `num_ctx` on every request,
+refuses a prompt that could fill the window, records `prompt_eval_count` (which already
+includes the tokens read from the server's cache) and stops if it leaves no room, or if
+`/api/ps` shows the model running with another window. If the server doesn't report its
+window, the script says so and records `context_confirmed: false`. The app sets the same
+window (16,384) on every Ollama request and refuses a too-long prompt before sending it
+([ADR-0037](decisions/0037-ollama-context-window.md)).
 
 **Scoring.** A result's score is the share of the posting's must-have bullets inside the
 20 chosen. The table also reports results by how many words each must-have shares with

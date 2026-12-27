@@ -74,6 +74,8 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import json
+import math
+import string
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -94,6 +96,15 @@ DEFAULT_OLLAMA_HOST = "http://localhost:11434"
 # Seconds to wait for a local Ollama response. Generous because a local
 # model can be slow to load and run, and waiting costs nothing.
 DEFAULT_OLLAMA_TIMEOUT = 300.0
+# The context window, in tokens, sent on every Ollama request. Without it the server's own
+# default applies (4,096 on the owner's Mac). One value for every request, so the server
+# never reloads the model for a different window. See
+# docs/decisions/0037-ollama-context-window.md.
+OLLAMA_NUM_CTX = 16384
+# Tokens an Ollama reply may use; also the room the window keeps for it.
+OLLAMA_MAX_TOKENS = 600
+# An ASCII character that is not a digit is counted as this fraction of a token or more.
+_ASCII_CHARS_PER_TOKEN = 2.5
 
 # Claude models that think by default and turn it off only with
 # ``thinking={"type": "between_tools"}``; other models reject that value, so
@@ -166,6 +177,75 @@ def dossier_context_for_prompt(dossier: Dossier) -> str:
         Chronology, Impact and contact details are never sent.
     """
     return "\n".join(c.text for c in dossier.capabilities[:NARRATIVE_CAPABILITIES_SENT])
+
+
+def estimate_prompt_tokens(text: str) -> int:
+    """Return a cautious upper estimate of the tokens in ``text``.
+
+    Each ASCII digit counts as one token (tokenizers often split numbers digit by digit),
+    other ASCII characters count at :data:`_ASCII_CHARS_PER_TOKEN` per token, and every
+    other character counts as its UTF-8 length in bytes, the most a byte-level tokenizer
+    can need. English, accented and non-Latin text are all covered. It is not a proof:
+    text made of long unbroken strings (URLs, base64) can need more, which the check after
+    the reply catches.
+
+    Args:
+        text: The text to measure.
+
+    Returns:
+        The estimated number of tokens, rounded up.
+    """
+    digits = 0
+    other_ascii = 0
+    other_bytes = 0
+    for char in text:
+        if char.isascii():
+            if char in string.digits:
+                digits += 1
+            else:
+                other_ascii += 1
+        else:
+            other_bytes += len(char.encode("utf-8", "surrogatepass"))
+    return digits + other_bytes + math.ceil(other_ascii / _ASCII_CHARS_PER_TOKEN)
+
+
+def _ollama_prompt_text(system_prompt: str, prompt: str) -> str:
+    """Return the single string an Ollama request sends as its prompt."""
+    return f"{system_prompt}\n\n{prompt}"
+
+
+def check_prompt_fits(
+    system_prompt: str, prompt: str, *, reply_tokens: int = OLLAMA_MAX_TOKENS
+) -> None:
+    """Refuse an Ollama prompt that, with its reply, could not fit in the window.
+
+    The one check, called when the request is prepared (before anything is shown or
+    confirmed) and again by :class:`OllamaNarrativeGenerator` before it sends, so no caller
+    can skip it. Nothing is sent when it raises.
+
+    Args:
+        system_prompt: The system prompt.
+        prompt: The user prompt (dossier excerpts and job description).
+        reply_tokens: The room kept for the reply.
+
+    Raises:
+        LLMError: If the estimated prompt tokens plus ``reply_tokens`` are over
+            :data:`OLLAMA_NUM_CTX`. The message holds only numbers, never the text.
+    """
+    estimate = estimate_prompt_tokens(_ollama_prompt_text(system_prompt, prompt))
+    if estimate + reply_tokens > OLLAMA_NUM_CTX:
+        raise LLMError(
+            f"The job posting is too long for the local model: the request needs up to about "
+            f"{estimate:,} tokens plus {reply_tokens:,} for the reply, and the limit is "
+            f"{OLLAMA_NUM_CTX:,}. Nothing was sent. Shorten the posting (keep the "
+            "responsibilities and requirements) and try again. You can also export without "
+            "the AI summary.",
+            context={
+                "estimated_prompt_tokens": estimate,
+                "reply_tokens": reply_tokens,
+                "window": OLLAMA_NUM_CTX,
+            },
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -666,7 +746,7 @@ class OllamaNarrativeGenerator:
         *,
         model: str,
         host: str = DEFAULT_OLLAMA_HOST,
-        max_tokens: int = 600,
+        max_tokens: int = OLLAMA_MAX_TOKENS,
         timeout: float = DEFAULT_OLLAMA_TIMEOUT,
     ) -> None:
         """Initialize the generator with a model name and server address.
@@ -719,18 +799,21 @@ class OllamaNarrativeGenerator:
             whitespace.
 
         Raises:
-            LLMError: If the local Ollama server can't be reached, doesn't
-                have the model, rejects the request, doesn't answer within
-                the timeout, or returns an empty or unparseable response.
+            LLMError: If the prompt and the reply's room can't fit in the context window
+                (nothing is sent), if the local Ollama server can't be reached, doesn't
+                have the model, rejects the request, doesn't answer within the timeout,
+                or returns an empty or unparseable response. Ollama's own refusal of a
+                prompt longer than the model's window has its own message.
         """
         system = _system_or_default(system_prompt)
+        check_prompt_fits(system, prompt, reply_tokens=self._max_tokens)
         payload = json.dumps(
             {
                 "model": self._model,
-                "prompt": f"{system}\n\n{prompt}",
+                "prompt": _ollama_prompt_text(system, prompt),
                 "stream": False,
                 "think": False,
-                "options": {"num_predict": self._max_tokens},
+                "options": {"num_ctx": OLLAMA_NUM_CTX, "num_predict": self._max_tokens},
             }
         ).encode("utf-8")
         # S310: the scheme is limited to http(s) in __init__ (tests/test_llm.py).
@@ -754,6 +837,9 @@ class OllamaNarrativeGenerator:
                     f"{self._host} -- run 'ollama pull {self._model}'",
                     context=context,
                 ) from exc
+            refusal = _context_refusal(detail, context)
+            if refusal is not None:
+                raise refusal from exc
             raise LLMError(
                 f"Ollama rejected the request (HTTP {exc.code}): {detail}", context=context
             ) from exc
@@ -773,6 +859,10 @@ class OllamaNarrativeGenerator:
                 "Ollama returned a response that could not be parsed", context=context
             ) from exc
 
+        # An error can also come back in a reply that is not an HTTP error.
+        refusal = _context_refusal(body.get("error"), context)
+        if refusal is not None:
+            raise refusal
         text = body.get("response")
         if not text:
             context["done_reason"] = body.get("done_reason")
@@ -826,6 +916,31 @@ def _read_json(request: urllib.request.Request, timeout: float) -> Any:
     # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
     with urllib.request.urlopen(request, timeout=timeout) as resp:  # noqa: S310
         return json.loads(resp.read().decode("utf-8"))
+
+
+def _context_refusal(detail: object, context: dict[str, object]) -> LLMError | None:
+    """Build the error for Ollama's own refusal of a prompt longer than the window.
+
+    Ollama 0.40.25 answers a prompt that is too long for the model with an error ("the
+    prompt is longer than the context length currently available to the model; ...")
+    instead of cutting it. The window can be smaller than the one asked for when the model's
+    own maximum is lower. See docs/decisions/0037-ollama-context-window.md.
+
+    Args:
+        detail: The error text from Ollama's reply, or anything else if it sent none.
+        context: Diagnostic details for the error.
+
+    Returns:
+        An :class:`LLMError` saying what to do, or ``None`` if ``detail`` is not that refusal.
+    """
+    if not isinstance(detail, str) or "longer than the context" not in detail.lower():
+        return None
+    return LLMError(
+        f"Ollama refused the request: the prompt is longer than the context length available "
+        f"to the model (Ollama said: {detail}). No summary was made. Shorten the job posting, "
+        "use a model with a larger context length, or export without the AI summary.",
+        context={**context, "ollama_error": detail},
+    )
 
 
 def _ollama_error_detail(exc: urllib.error.HTTPError) -> str:
@@ -1093,7 +1208,10 @@ def prepare_narrative(
         The request and the generator; send only through :func:`send_narrative`.
 
     Raises:
-        LLMError: If the provider is unknown or its generator can't be built.
+        LLMError: If the provider is unknown or its generator can't be built, or, for
+            Ollama, the prompt could not fit in the context window
+            (:func:`check_prompt_fits`), so nobody is asked to confirm a request that
+            can't be sent.
     """
     generator = create_narrative_generator(
         provider, api_key=api_key, model=model, host=host, timeout=timeout
@@ -1117,6 +1235,8 @@ def prepare_narrative(
         system_prompt=_NARRATIVE_SYSTEM_PROMPT,
         user_prompt=build_narrative_prompt(dossier_context, job_description, tone_style=tone_style),
     )
+    if provider == "ollama":
+        check_prompt_fits(request.system_prompt, request.user_prompt)
     return request, generator
 
 

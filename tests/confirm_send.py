@@ -7,7 +7,10 @@ reaches a remote provider (mocked) answers it here.
 from __future__ import annotations
 
 import io
+import json
 import sys
+import urllib.error
+from email.message import Message
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -63,3 +66,23 @@ def generate_confirmed(api: Api, workspace_dir: object, jd_text: str, passphrase
     if not preview["ok"]:
         return preview
     return api.generate_narrative(str(workspace_dir), jd_text, passphrase, preview["data"]["token"])
+
+
+# What Ollama 0.40.25 answered to a prompt longer than the model's window, as the owner
+# reported it on 26 Dec 2026. The HTTP status was not recorded.
+OLLAMA_CONTEXT_ERROR = (
+    "the prompt is longer than the context length currently available to the model; "
+    "shorten the prompt, adjust the context length in settings, or use a model with a "
+    "longer context length"
+)
+
+
+def ollama_context_refusal() -> urllib.error.HTTPError:
+    """Return the error ``urlopen`` raises when Ollama refuses a prompt that is too long."""
+    return urllib.error.HTTPError(
+        "http://localhost:11434/api/generate",
+        500,  # a stand-in: the real status was not recorded, and no test asserts it
+        "Error",
+        Message(),
+        io.BytesIO(json.dumps({"error": OLLAMA_CONTEXT_ERROR}).encode()),
+    )

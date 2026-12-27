@@ -4,7 +4,7 @@
 |---|---|
 | Product | QuestVector: the Python desktop build (`qv` CLI and desktop app), and the planned browser app ([ADR-0016](decisions/0016-browser-app-static-pages.md)) |
 | Owner | Dusten Harrison |
-| Version | 0.5 — 26 Dec 2026 (records the comparison test rerun that passed: R14 is Built; section 7 condition 1 says item 22 and the rerun are done and adds backlog item 25; new R31, Planned, for sending the bullets that match the job); 0.4 — 23 Dec 2026 (records the owner's review: DOCX is the default export (R8); mobile browsers are not planned (G8); R4 points to the matcher and its ADRs; the backlog references in R5 and R19 are corrected; R14 is Partly built, with a planned check for combined claims (backlog item 22); the ATS rules stay fixed (R9, backlog item 24); new R30 records how releases work; section 6 Portability and Accessibility and the first-release conditions in section 7 are updated (backlog items 22 to 24)); 0.3 — 23 Dec 2026 (marks R9 and R10 (ADR-0032), R13 (ADR-0034), R14 (ADR-0032), R20 (ADR-0011, ADR-0021, ADR-0022) and R29 (ADR-0031) Built; R4's rules follow ADR-0027 and ADR-0033; R15 records the Anthropic live run (backlog item 8); section 6 Testability and three section 8 questions record their answers); 0.2 — 28 Oct 2026 (adds the browser app); 0.1 — 15 Oct 2026 (first PRD, written after the 1.0.0 build) |
+| Version | 0.6 — 26 Dec 2026 (R14 adds the local Ollama context window and the refusal of a prompt that won't fit, backlog item 26, ADR-0037); 0.5 — 26 Dec 2026 (records the comparison test rerun that passed: R14 is Built; section 7 condition 1 says item 22 and the rerun are done and adds backlog item 25; new R31, Planned, for sending the bullets that match the job); 0.4 — 23 Dec 2026 (records the owner's review: DOCX is the default export (R8); mobile browsers are not planned (G8); R4 points to the matcher and its ADRs; the backlog references in R5 and R19 are corrected; R14 is Partly built, with a planned check for combined claims (backlog item 22); the ATS rules stay fixed (R9, backlog item 24); new R30 records how releases work; section 6 Portability and Accessibility and the first-release conditions in section 7 are updated (backlog items 22 to 24)); 0.3 — 23 Dec 2026 (marks R9 and R10 (ADR-0032), R13 (ADR-0034), R14 (ADR-0032), R20 (ADR-0011, ADR-0021, ADR-0022) and R29 (ADR-0031) Built; R4's rules follow ADR-0027 and ADR-0033; R15 records the Anthropic live run (backlog item 8); section 6 Testability and three section 8 questions record their answers); 0.2 — 28 Oct 2026 (adds the browser app); 0.1 — 15 Oct 2026 (first PRD, written after the 1.0.0 build) |
 | Status | Owner reviewed 23 Dec 2026 (version 0.4): sections 1 to 4 read in full; sections 5 to 8 reviewed through a list of findings and the owner's decisions on them. Version 0.5 was edited on 26 Dec 2026 to record the rerun; the owner has not reviewed it in full |
 | Build path | AI-directed. Requirements came from a Google Gemini brainstorming session; Claude built 1.0.0 from them. Changes go through a branch and pull request with CI checks; the owner approves every merge. |
 | Cost constraint | $0 beyond the owner's Claude subscription: no paid APIs, no paid hosting (the browser app's static GitHub Pages site is free for a public repository) |
@@ -321,6 +321,17 @@ Acceptance criteria use EARS-style phrasing.
   `docs/validation/2026-12-comparison-rerun.md`. The 4 Dec failure (2
   summaries in 5 with a joined-fact error,
   `docs/validation/2026-12-comparison.md`) is the run it answers.
+
+- With a local Ollama provider, the system SHALL send an explicit context window
+  (16,384 tokens) on every request, and SHALL refuse, before the preview and
+  before anything is sent, a prompt whose estimated tokens plus the reply's room
+  are over it, with a message that says the posting is too long and that the
+  export works without the AI summary. Ollama's own refusal of a prompt longer
+  than the model's window SHALL be shown with the same advice. The refusal never
+  repeats the posting or dossier text. So a summary is not written from a prompt
+  the model could not read in full. This holds on the Ollama version tested
+  (0.40.25, which refuses a too-long prompt); other versions were not tested and
+  are reported to cut it silently (backlog item 26, ADR-0037). **Built.**
 
 **R15 — Live provider testing at no cost.** **Partly built.**
 - The test suite SHALL include opt-in live tests, skipped by default, for at

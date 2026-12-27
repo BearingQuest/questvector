@@ -366,12 +366,13 @@ def test_check_fits_returns_the_estimate_when_there_is_room() -> None:
 
 def test_a_server_prompt_count_near_the_window_stops_the_run_loudly() -> None:
     near_full = script.Completion("1", 16384 - script.NUM_PREDICT, 0)
-    cached = script.Completion("1", 16000, 400)
+    # The server's count already includes the cached tokens (2556 with 0 cached on a first
+    # run, 2556 with 2555 cached on its repeat), so they must not be counted twice.
+    mostly_cached = script.Completion("1", 16000, 15999)
 
     with pytest.raises(script.ContextError, match="cut"):
         script.check_not_cut(near_full, 16384, "x")
-    with pytest.raises(script.ContextError, match="cut"):
-        script.check_not_cut(cached, 16384, "x")
+    script.check_not_cut(mostly_cached, 16384, "x")
     script.check_not_cut(script.Completion("1", 5000, 0), 16384, "x")
     script.check_not_cut(script.Completion("1", None, None), 16384, "x")
 

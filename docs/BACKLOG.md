@@ -905,11 +905,12 @@ After stage 2: the ADR-0036 measurements and the comparison test run again, and
 PRD R31 moves from Planned to Built. Until then R31 stays Planned.
 
 ## 26. Give Ollama a context window and refuse a prompt that won't fit
-Found 26 Dec 2026 while measuring item 25; not yet scheduled. The bullet choice
-test ([results](validation/2026-12-bullet-choice.md)) set `num_ctx` on its own
-requests; the app does not. `OllamaNarrativeGenerator` (`questvector/core/llm.py`)
-sends `options: {"num_predict": 600}` and nothing else, so the server's default
-window applies, and nothing caps the posting's length.
+✅ Done 26 Dec 2026 ([ADR-0037](decisions/0037-ollama-context-window.md)). Found
+while measuring item 25; the bullet choice test
+([results](validation/2026-12-bullet-choice.md)) set `num_ctx` on its own
+requests, but the app did not: `OllamaNarrativeGenerator`
+(`questvector/core/llm.py`) sent `options: {"num_predict": 600}` and nothing
+else, so the server's own default window applied.
 
 Evidence:
 - The owner's Ollama reports a default window of 4,096 tokens. (Ollama's
@@ -920,29 +921,37 @@ Evidence:
   instruction text (about 650 characters) add roughly 500 tokens, and the reply
   keeps up to 600 more, so that posting would need about 4,200 tokens by this
   estimate, over 4,096.
-- Ollama's API documents no way to get an error instead of a cut prompt for
-  `/api/generate` or `/api/chat`; its `truncate: false` is on `/api/embed` only.
-  What happens to a too-long prompt is not documented, so the cut can be silent.
-  Its `prompt_eval_count` says how many prompt tokens were read, and
-  `prompt_eval_cached_count` how many came from its cache.
+- What Ollama does with a prompt longer than the window differs by version. On
+  Ollama 0.40.25 it refuses the prompt with an error and no text (the owner sent
+  about 9,000 words with `num_ctx` 2048 on 26 Dec 2026). Other versions were not
+  tested and are reported to cut the prompt silently, so the summary would be
+  written from partial text.
+- `prompt_eval_count` already includes `prompt_eval_cached_count`: a repeated
+  prompt in the saved results shows 2556 with 0 cached, then 2556 with 2555
+  cached. `check_not_cut` in `scripts/measure_bullet_choice.py` added the cached
+  tokens again; it no longer does. The saved results do not change.
 
-Proposed, as its own small change:
-- Set `num_ctx` in the request (the value is to be settled, and what it costs in
-  memory on a 24 GB Mac; the bullet test ran at 16384 and its prompts used 2,343
-  to 2,804 tokens).
-- Before sending, refuse a prompt whose upper-bound token estimate plus the
-  reply's room is over the window, with a message that says to shorten the
-  posting. Nothing is sent.
-- After the reply, raise an `LLMError` if `prompt_eval_count` (cached tokens
-  included) plus the reply's room reaches the window.
-- Tests: the request carries `num_ctx`; a prompt too long for the window is
-  refused and nothing is sent (a fake `urlopen` asserts it is never called); a
-  reply whose count reaches the window raises; a reply with no count is
-  tolerated.
-- An ADR note, next to [ADR-0012](decisions/0012-ollama-thinking-off.md), for
-  the window and the refusal.
+Built:
+- `num_ctx` 16384 on every Ollama request, from one constant
+  (`OLLAMA_NUM_CTX`); no setting.
+- Before sending, an upper-bound token estimate of the prompt plus the reply's
+  room (600 tokens) is checked against the window, both when the request is
+  prepared (before the preview and the confirmation) and in the generator, by one
+  function. A prompt that won't fit is refused with an error that gives the rough
+  size and the limit and says to shorten the posting or export without the AI
+  summary. Nothing is sent. Each ASCII digit counts as one token, other ASCII as
+  2.5 characters per token and every other character as its UTF-8 bytes.
+- Ollama's own refusal of a prompt longer than the window (for example a model
+  with a smaller maximum window) is shown with what to do, in the CLI and the
+  desktop window.
 
-Constraints:
+Not built, by the owner's decision after the 26 Dec 2026 test: a check of the
+server's prompt count after the reply, and a check of the window the model
+loaded (`/api/ps`). Both were meant to catch a cut prompt, and this Ollama
+version refuses instead. An older version could still cut a prompt if the
+estimate is too low or the model's own window is smaller; the ADR says so.
+
+Constraints, kept:
 - The prompt's wording does not change, and what is sent is still exactly what
   the preview shows ([ADR-0034](decisions/0034-show-and-confirm-what-is-sent.md)).
 - Remote providers are unaffected.
