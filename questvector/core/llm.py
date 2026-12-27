@@ -186,8 +186,8 @@ def estimate_prompt_tokens(text: str) -> int:
     other ASCII characters count at :data:`_ASCII_CHARS_PER_TOKEN` per token, and every
     other character counts as its UTF-8 length in bytes, the most a byte-level tokenizer
     can need. English, accented and non-Latin text are all covered. It is not a proof:
-    text made of long unbroken strings (URLs, base64) can need more, which the check after
-    the reply catches.
+    text made of long unbroken strings (URLs, base64) can need more. Ollama 0.40.25 then
+    refuses the prompt itself; an older version could cut it (ADR-0037).
 
     Args:
         text: The text to measure.
