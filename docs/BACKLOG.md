@@ -170,6 +170,11 @@ exit condition stays open until a rerun passes after item 22.
 met, and the README now says "beta" in place of "proof of concept". Releases
 stay pre-release until PRD section 7 is met, which now includes item 25.
 
+**Run again 27 Dec 2026** (commit 63b4a22), after item 25: failed C3
+([results](validation/2026-12-comparison-final.md)). The exit condition was met
+on 26 Dec and the label stays "beta"; the first full release waits for item 29
+and another passing run.
+
 ## 2. GitHub configuration, modeled on risk-trainer
 ✅ Done 18 Oct 2026 ([ADR-0011](decisions/0011-github-security-baseline.md)):
 actions pinned to SHAs; gitleaks, Semgrep, and pip-audit in CI; Dependabot
@@ -934,9 +939,10 @@ to about 9% at 95% confidence. The model chose all 20 bullets in every run. The
 bar did not cover one defect it found: 2 of 32 summaries have a garbled sentence
 (item 27).
 
-**Still open: the comparison test.** It must pass again on the owner's past
-applications, and then PRD R31 moves from Partly built to Built. Until then it
-stays Partly built.
+**Comparison test run 27 Dec 2026: failed C3**
+([results](validation/2026-12-comparison-final.md)). The bullet choice itself did
+its job (C5 passed). The failure is item 29. PRD R31 stays Partly built until the
+test passes.
 
 ## 26. Give Ollama a context window and refuse a prompt that won't fit
 ✅ Done 26 Dec 2026 ([ADR-0037](decisions/0037-ollama-context-window.md)). Found
@@ -1006,3 +1012,33 @@ Open questions, nothing decided:
 - Whether it comes from the prompt, the model or both, and whether it happens on
   other models. Only one local model was run.
 - It appeared in 2 of 32, so it is a small sample: the true rate is not known.
+
+## 28. Ollama status and memory guidance in the desktop window
+Planned. The owner decided on 27 Dec 2026 that this comes after the first full
+release, with the redesign (item 15).
+- A status that reads ready, not running, or model not downloaded, never by color
+  alone, each with what to do: install or start Ollama; for a missing model, the
+  exact `ollama pull <model>` command with a copy button and a re-check button. It
+  never downloads anything by itself.
+- It contacts only the configured host and sends no career data.
+- Memory: nothing checks it today. Proposed: compare the size Ollama reports for a
+  downloaded model with this machine's memory, and after loading use `/api/ps` to
+  say whether part of it runs on the CPU. A warning, never a block. No online size
+  lookup (ADR-0001). Not possible before loading for Ollama on another machine.
+- To settle: the host and model are in the encrypted vault, so before the
+  passphrase is entered only the defaults could be checked.
+
+## 29. Credit work to the right employer, and write less stiffly
+Decided 27 Dec 2026 by the owner: one change covering both, before the first full
+release (PRD section 7), because both need the same tests run again. Not designed
+yet. Points for its plan:
+- The synthetic test dossiers name no employers, so they can't show this error;
+  they need employers added first.
+- The pass bar, written before any run, must count a paragraph that gives the wrong
+  impression of where work was done, not only a wrong sentence.
+- The owner judges the style on sample summaries before the full measurement.
+- The accuracy rules of ADR-0036 stay. The stiff style may partly come from them
+  (one fact per sentence); that isn't tested.
+- Possible later addition: a warning for dossier bullets that state no role or
+  employer.
+- Afterward: the 32-summary measurement, then the comparison test.

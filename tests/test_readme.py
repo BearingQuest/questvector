@@ -155,6 +155,19 @@ def test_readme_warning_alert_states_status_and_provider_testing() -> None:
     )
 
 
+def test_readme_warning_alert_reports_the_failed_comparison_run() -> None:
+    """The banner must not report only the passing run.
+
+    The 26 Dec 2026 run passed; the 27 Dec 2026 run, after the bullet choice, failed C3.
+    Whoever records the next comparison run updates this test with the README.
+    """
+    alert = _warning_alert()
+    assert "docs/validation/2026-12-comparison-final.md" in alert, (
+        "the WARNING alert doesn't link the 27 Dec 2026 comparison results"
+    )
+    assert "failed" in alert, "the WARNING alert doesn't say the 27 Dec 2026 run failed"
+
+
 def test_readme_has_images_to_check() -> None:
     assert _all_images(), "README.md has no images; the family header is required"
 

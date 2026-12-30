@@ -24,7 +24,7 @@
 </p>
 
 > [!WARNING]
-> This is beta software. On 26 Dec 2026 it passed a [comparison test](docs/validation/2026-12-comparison-rerun.md) on 5 of the owner's past job applications, using a local Ollama model (gemma4:12b-it-q4_K_M). That is one person and one model, not real-world use. Narrative generation has also run live with Anthropic (claude-sonnet-5-5, 5 Nov 2026, synthetic data), before the current prompt; OpenAI and Gemini are tested with mocks only. AI summaries can be wrong or miss the point of the job, so read them before you use them. Use at your own risk.
+> This is beta software. On 26 Dec 2026 it passed a [comparison test](docs/validation/2026-12-comparison-rerun.md) on 5 of the owner's past job applications, using a local Ollama model (gemma4:12b-it-q4_K_M). After a change to which dossier bullets are sent, the same test failed on 27 Dec 2026 ([results](docs/validation/2026-12-comparison-final.md)): 1 of 5 summaries credited work to the wrong employers. That is one person and one model, not real-world use. Narrative generation has also run live with Anthropic (claude-sonnet-5-5, 5 Nov 2026, synthetic data), before the current prompt; OpenAI and Gemini are tested with mocks only. AI summaries can be wrong or miss the point of the job, so read them before you use them. Use at your own risk.
 
 *Command your job search with a local-only, privacy-first career flight deck. Score your career history against job descriptions, find the gaps, and own your career data.*
 
@@ -53,7 +53,7 @@ This repo describes **two** ways to run QuestVector, but only one of them has be
 
 | | Python Desktop (this build) | Browser app |
 |---|---|---|
-| **Status** | ✅ Implemented and runs today (beta); unit-tested with simulated AI providers; passed a [comparison test](docs/validation/2026-12-comparison-rerun.md) on 5 of the owner's past applications on 26 Dec 2026 (local Ollama, gemma4:12b-it-q4_K_M; one person, one model, not real-world use); narrative generation also run live with Anthropic (claude-sonnet-5-5, 5 Nov 2026, synthetic data), before the current prompt; OpenAI and Gemini tested with mocks only | 🚧 Planned — no code exists yet ([ADR-0016](docs/decisions/0016-browser-app-static-pages.md)) |
+| **Status** | ✅ Implemented and runs today (beta); unit-tested with simulated AI providers; passed a [comparison test](docs/validation/2026-12-comparison-rerun.md) on 5 of the owner's past applications on 26 Dec 2026 (local Ollama, gemma4:12b-it-q4_K_M; one person, one model, not real-world use), but failed the same test on 27 Dec 2026 after a change to which bullets are sent ([results](docs/validation/2026-12-comparison-final.md)); narrative generation also run live with Anthropic (claude-sonnet-5-5, 5 Nov 2026, synthetic data), before the current prompt; OpenAI and Gemini tested with mocks only | 🚧 Planned — no code exists yet ([ADR-0016](docs/decisions/0016-browser-app-static-pages.md)) |
 | Stack | Pure Python core + `qv` CLI + pywebview shell | The same Python core, running in the browser through Pyodide; static files only |
 | Distribution | Wheel from [GitHub Releases](https://github.com/BearingQuest/questvector/releases), or clone; `pip install` (Python 3.14) and run locally | This repository's GitHub Pages site, deployed only from the owner's release tags (see [Roadmap](#-roadmap-browser-app-not-yet-built) below) |
 | Storage | Local filesystem + AES-256-GCM encrypted vault file | A folder you choose (Chrome; Edge expected but not yet tested) or the browser's own storage (Safari, Firefox) |
@@ -98,7 +98,7 @@ source ~/.questvector-venv/bin/activate
 python -m pip install "./questvector-<version>-py3-none-any.whl[llm]"   # omit [llm] to skip all optional LLM SDKs
 ```
 
-For local, offline narrative generation instead of the cloud SDKs, install [Ollama](https://ollama.com/download); see "Optional LLM narrative generation" below.
+For local, offline narrative generation instead of the cloud SDKs, install [Ollama](https://ollama.com/download); see "Optional LLM narrative generation" below. The default model, `gemma4:12b-it-q4_K_M`, is a 7.6 GB download and has been tested only on a Mac with 24 GB of memory; QuestVector doesn't check your memory before using a model.
 
 **Upgrade:** read the new version's notes in [`CHANGELOG.md`](CHANGELOG.md), download and verify the new wheel the same way, then, with the same virtual environment active, run `python -m pip install --upgrade "./questvector-<version>-py3-none-any.whl[llm]"`. Your workspace and vault live outside the virtual environment and aren't touched. A published release is never changed afterwards; fixes come as a new version.
 
